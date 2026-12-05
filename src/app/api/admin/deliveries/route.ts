@@ -49,6 +49,7 @@ export async function GET() {
         (address) => address.addressType === task.taskType
       );
       const { addresses: _addresses, ...order } = task.order;
+      void _addresses;
       return {
         ...task,
         order,

@@ -36,3 +36,9 @@
 - **Hiệu năng**: Tải trang nhanh, tối ưu cho cả thiết bị di động (khách hàng) và máy tính/tablet tại quầy (nhân viên).
 - **Bảo mật**: Phân quyền kiểm tra ở Server, mã hóa mật khẩu, không lộ thông tin nhạy cảm, bảo vệ dữ liệu tài chính (không cho phép xóa).
 - **Khả năng mở rộng**: Sẵn sàng cho mô hình đa chi nhánh (`Branch`).
+
+## 4. Trạng thái triển khai phát hành v1
+- Đạt: đăng ký/đăng nhập/đăng xuất khách, đặt lịch `DROP_OFF`, xem danh sách và chi tiết đơn của chính mình, theo dõi tiến độ giặt sấy, tạo/xử lý đơn tại quầy, thu tiền/hoàn tiền, giao nhận cho đơn đã có nhiệm vụ.
+- Tạm khóa: nhận và giao tận nhà (`PICKUP_DELIVERY`) ở UI và API vì backend chưa xác thực vị trí; không tạo đơn với tọa độ chưa xác minh.
+- Chưa triển khai: xác nhận vị trí backend (token + nonce bền vững), chỉnh sửa hồ sơ/đổi mật khẩu khách, quên mật khẩu, thông báo trong website, PWA, địa chỉ yêu thích, đặt lại đơn, gợi ý dịch vụ thường dùng, thu hồi session mọi thiết bị.
+- Cấu hình Production và smoke test: xem `RELEASE_CHECKLIST.md`.

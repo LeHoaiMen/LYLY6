@@ -34,10 +34,13 @@ export function OsmMapPicker({ title, value, onChange }: OsmMapPickerProps) {
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markerRef = useRef<maplibregl.Marker | null>(null);
   const latestValueRef = useRef(value);
-  latestValueRef.current = value;
 
   const [gpsStatus, setGpsStatus] = useState<string | null>(null);
   const [mapReady, setMapReady] = useState(false);
+
+  useEffect(() => {
+    latestValueRef.current = value;
+  }, [value]);
 
   useEffect(() => {
     if (!mapContainerRef.current || mapRef.current) return;

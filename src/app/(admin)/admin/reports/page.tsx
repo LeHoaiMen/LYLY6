@@ -46,7 +46,14 @@ export default function AdminReportsPage() {
   }, []);
 
   useEffect(() => {
-    fetchReport("", "");
+    let cancelled = false;
+    (async () => {
+      await Promise.resolve();
+      if (!cancelled) await fetchReport("", "");
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [fetchReport]);
 
   function applyQuickPeriod(type: "today" | "month" | "year" | "all") {

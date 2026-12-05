@@ -1,8 +1,7 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth/rbac";
+import { isStaffRole } from "@/lib/auth/login-redirect";
 import { AdminShell } from "@/components/admin/AdminShell";
-
-const ADMIN_ROLES = new Set(["ADMIN", "MANAGER", "STAFF", "SHIPPER"]);
 
 export const instant = false;
 
@@ -14,10 +13,10 @@ export default async function AdminLayout({
   const user = await getCurrentUser();
 
   if (!user) {
-    redirect("/admin/login");
+    redirect("/dang-nhap?next=%2Fadmin");
   }
 
-  if (!ADMIN_ROLES.has(user.role)) {
+  if (!isStaffRole(user.role)) {
     redirect("/");
   }
 

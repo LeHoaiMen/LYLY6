@@ -77,17 +77,24 @@ export default function AdminOrdersPage() {
   }, [q, status, date]);
 
   useEffect(() => {
-    fetchOrders();
-    fetch("/api/admin/services")
-      .then((r) => r.json())
-      .then((d) => {
-        const list: ServiceOption[] = d.services ?? [];
+    let cancelled = false;
+    (async () => {
+      await Promise.resolve();
+      if (cancelled) return;
+      await fetchOrders();
+      const response = await fetch("/api/admin/services");
+      const data = await response.json();
+      const list: ServiceOption[] = data.services ?? [];
+      if (!cancelled) {
         setServices(list);
         if (list.length > 0) {
           setItems([{ serviceId: list[0].id, actualWeight: "1" }]);
         }
-      })
-      .catch(() => {});
+      }
+    })().catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [fetchOrders]);
 
   const serviceMap = new Map(services.map((s) => [s.id, s]));

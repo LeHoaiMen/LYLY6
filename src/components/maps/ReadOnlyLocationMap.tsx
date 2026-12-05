@@ -22,6 +22,7 @@ export function ReadOnlyLocationMap({ latitude, longitude, label }: ReadOnlyLoca
 
   useEffect(() => {
     const container = containerRef.current;
+    const coordinates = normalizeCoordinates(latitude, longitude);
     if (!container || !coordinates) return;
 
     let active = true;
@@ -66,7 +67,7 @@ export function ReadOnlyLocationMap({ latitude, longitude, label }: ReadOnlyLoca
       resizeObserver.disconnect();
       map.remove();
     };
-  }, [coordinates?.latitude, coordinates?.longitude]);
+  }, [latitude, longitude]);
 
   if (!coordinates) {
     return (

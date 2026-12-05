@@ -42,9 +42,14 @@
    - Chọn **MapLibre GL JS + Goong** với chính sách **chỉ dùng hạn mức miễn phí** (tín dụng miễn phí một lần/hạn mức cần kiểm tra lại trên tài khoản Goong trước khi triển khai; không tự động nâng cấp, nạp tiền hay chuyển dịch vụ trả phí; fallback sang nhập địa chỉ thủ công khi hết hạn mức).
    - Loại bỏ hoàn toàn trường "Thời gian mong muốn" (`scheduledAt`). Cửa hàng chủ động gọi điện cho khách qua nút `tel:` ("Gọi khách lấy hàng" / "Gọi khách giao hàng").
    - Các cột nullable `Order.scheduledAt` và `DeliveryTask.scheduledAt` vẫn được khai báo trong Prisma vì đã tồn tại trong migration init và Neon; các field này chỉ đồng bộ cấu trúc, không bật lại tính năng hẹn giờ hoặc thay đổi quy trình gọi điện.
-12. **Tách phương thức Đăng nhập Quản trị & Khách hàng**:
-   - Quản trị & Nhân viên (`ADMIN`, `MANAGER`, `STAFF`, `SHIPPER`): đăng nhập tại `/admin/login` bằng `username` + `password`.
-   - Khách hàng (`CUSTOMER`): đăng nhập tại `/dang-nhap` bằng `phone` + `password`.
+12. **Đăng nhập hợp nhất, giữ hai cơ chế xác thực**:
+   - `/dang-nhap` là cổng đăng nhập duy nhất với một form: nhập số điện thoại hoặc tên đăng nhập cùng mật khẩu; không có bộ chọn vai trò.
+   - Khách hàng (`CUSTOMER`) được xác thực bằng `phone` + `password` qua đúng cơ chế khách hàng; Quản trị & Nhân viên (`ADMIN`, `MANAGER`, `STAFF`, `SHIPPER`) được xác thực bằng `username` + `password` qua đúng cơ chế quản trị. Vai trò chỉ được lấy từ database sau khi xác thực thành công.
+   - `/admin/login` chuyển hướng về `/dang-nhap`; người chưa đăng nhập truy cập khu vực bảo vệ được chuyển về `/dang-nhap` kèm `next` nội bộ.
+   - Nếu cùng một chuỗi khớp cả số điện thoại khách hàng và username quản trị, chỉ tạo session khi mật khẩu chứng minh đúng một danh tính; nếu cả hai cùng khớp hoặc không xác định được, trả thông báo chung và không tạo session. Không mặc định chọn quyền cao hơn.
+   - Sau đăng nhập (cập nhật release v1): CUSTOMER → `/`; ADMIN/MANAGER → `/admin`; STAFF → `/admin/orders`; SHIPPER → `/admin/deliveries`. `mustChangePassword` của tài khoản quản trị luôn ưu tiên `/admin/change-password`. Quyết định cũ CUSTOMER → `/don-hang` đã được thay để khách về trang chủ; `next` hợp lệ vẫn có thể đưa khách tới `/don-hang` hoặc `/tai-khoan`.
+   - `next` chỉ chấp nhận đường dẫn nội bộ cùng origin, bị giới hạn theo vai trò: khách hàng không thể chuyển tới `/admin`, quản trị không bị chuyển sang khu vực khách hàng.
+   - Giữ nguyên API đăng nhập khách hàng và quản trị cũ cho tương thích; cả hai dùng chung module xác thực để không lệch thuật toán hash, kiểm tra tài khoản hoạt động hoặc logic vai trò.
    - Chặn chéo hai luồng đăng nhập ở phía Server.
    - Tài khoản Admin khởi tạo dùng `admin` / `admin123` (mật khẩu được băm Argon2id), không bắt buộc số điện thoại và phải đổi mật khẩu trước khi truy cập các chức năng khác.
    - Tài khoản ADMIN cũ chưa có username phải được cấp username qua quy trình xác minh được chủ hệ thống duyệt; không suy username từ số điện thoại, không tự reset mật khẩu và không dùng seed để sửa tài khoản đã tồn tại.
@@ -64,3 +69,11 @@
 - [ ] Số điện thoại liên hệ, Zalo/Facebook, Email và Giờ hoạt động của cửa hàng.
 - [ ] Chính sách và biểu phí giao nhận tận nhà (miễn phí trong bán kính bao nhiêu km, phí ngoài bán kính).
 - [ ] Chính sách đền bù/bảo quản đồ hiển thị trên website.
+
+## Trạng thái release v1 (đối chiếu code)
+- `/tai-khoan` chỉ dành cho CUSTOMER; proxy và server page đều kiểm tra role. ADMIN/MANAGER/STAFF/SHIPPER bị chuyển về trang của role.
+- Giao nhận tận nhà (`PICKUP_DELIVERY`) bị **tạm khóa ở cả UI và API** vì backend chưa có xác thực vị trí bền vững. Không tạo đơn với tọa độ chưa xác minh. Khách vẫn đặt đơn `DROP_OFF` (mang đồ đến cửa hàng) bình thường.
+- Cơ chế xác nhận vị trí backend (token + nonce bền vững, tiêu thụ nguyên tử) **chưa triển khai**; chỉ có thiết kế chờ phê duyệt migration. Không dùng in-memory nonce.
+- Chưa có API chỉnh sửa hồ sơ hoặc đổi mật khẩu cho CUSTOMER; trang tài khoản chỉ hiển thị thông tin và liên hệ cửa hàng. Chưa có quên/đặt lại mật khẩu.
+- Các tính năng chưa triển khai: thông báo trong website, PWA, địa chỉ yêu thích, đặt lại đơn, gợi ý dịch vụ thường dùng, thu hồi session mọi thiết bị (chưa có `sessionVersion`).
+- Biến môi trường Production cần thiết: `DATABASE_URL` (bắt buộc), `AUTH_SECRET` (bắt buộc), `DIRECT_URL` (cần cho migrate/seed). `NEXT_PUBLIC_APP_URL` và `NEXT_PUBLIC_APP_NAME` hiện không được code đọc. Không cần API key bản đồ vì dùng OSM.

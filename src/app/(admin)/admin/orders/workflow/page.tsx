@@ -25,7 +25,16 @@ export default function AdminWorkflowPage() {
     const response = await fetch(`/api/admin/orders?${params}`); const data = await response.json();
     if (response.ok) setOrders(data.orders ?? []); else setError(data.error ?? "Không tải được đơn hàng");
   }, [query]);
-  useEffect(() => { void reload(); }, [reload]);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      await Promise.resolve();
+      if (!cancelled) await reload();
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [reload]);
   const visible = orders.filter((order) => filter === "ALL" || currentStatus(order) === filter);
   async function advance(order: Row) {
     const current = currentStatus(order);

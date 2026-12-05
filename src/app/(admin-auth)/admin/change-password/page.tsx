@@ -21,7 +21,7 @@ export default function AdminChangePasswordPage() {
         setError("Không thể đăng xuất. Vui lòng thử lại.");
         return;
       }
-      router.replace("/admin/login");
+      router.replace("/dang-nhap");
       router.refresh();
     } catch {
       setError("Không thể kết nối máy chủ. Vui lòng thử lại.");

@@ -76,12 +76,17 @@ export async function POST(request: Request) {
       );
     });
 
-    const token = await signSessionToken({
-      userId: user.id,
-      role: "CUSTOMER",
-      branchId: null,
-    });
-    await setSessionCookie(token);
+    // Khách hàng đăng ký không có lựa chọn ghi nhớ, dùng session cookie
+    // (hết khi đóng trình duyệt) cho CUSTOMER.
+    const token = await signSessionToken(
+      {
+        userId: user.id,
+        role: "CUSTOMER",
+        branchId: null,
+      },
+      null
+    );
+    await setSessionCookie(token, null);
 
     return NextResponse.json(
       {

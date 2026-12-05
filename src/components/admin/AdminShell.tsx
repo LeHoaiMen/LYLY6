@@ -47,7 +47,7 @@ export function AdminShell({ user, children }: AdminShellProps) {
 
   async function handleLogout() {
     await fetch("/api/auth/logout", { method: "POST" });
-    router.push("/admin/login");
+    router.push("/dang-nhap");
     router.refresh();
   }
 

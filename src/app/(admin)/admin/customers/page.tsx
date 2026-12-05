@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { formatVND } from "@/lib/format";
-import { Search, UserPlus, History, AlertCircle } from "lucide-react";
+import { Search, UserPlus, History, AlertCircle, ChevronLeft, ChevronRight } from "lucide-react";
 
 interface OrderSummary {
   id: string;
@@ -14,6 +14,7 @@ interface OrderSummary {
   paymentStatus: string;
   createdAt: string;
   customerPhoneSuffix: string | null;
+  orderType: string;
 }
 
 interface CustomerRow {
@@ -22,13 +23,54 @@ interface CustomerRow {
   fullName: string;
   address: string | null;
   notes: string | null;
-  _count: { orders: number };
+  source: string;
+  sourceLabel: string;
+  totalOrders: number;
+  totalOrderValue: number;
+  lastOrderAt: string;
+  hasAccount: boolean;
+  accountActive: boolean;
+  accountRole: string | null;
+  createdAt: string;
   orders: OrderSummary[];
 }
 
+interface Pagination {
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+}
+
+interface CustomersResponse {
+  customers: CustomerRow[];
+  pagination: Pagination;
+}
+
+const SOURCE_FILTERS: { key: string; label: string }[] = [
+  { key: "all", label: "Tất cả khách hàng" },
+  { key: "online", label: "Khách đặt online" },
+  { key: "walk_in", label: "Khách đến quầy" },
+  { key: "both", label: "Khách cả hai nguồn" },
+];
+
+const SOURCE_BADGE_STYLE: Record<string, string> = {
+  online: "bg-sky-50 text-sky-700 border border-sky-200",
+  walk_in: "bg-amber-50 text-amber-700 border border-amber-200",
+  both: "bg-emerald-50 text-emerald-700 border border-emerald-200",
+  none: "bg-slate-100 text-slate-500 border border-slate-200",
+};
+
 export default function AdminCustomersPage() {
   const [customers, setCustomers] = useState<CustomerRow[]>([]);
+  const [pagination, setPagination] = useState<Pagination>({
+    page: 1,
+    pageSize: 20,
+    total: 0,
+    totalPages: 0,
+  });
   const [query, setQuery] = useState("");
+  const [sourceFilter, setSourceFilter] = useState("all");
   const [loading, setLoading] = useState(true);
   const [selectedCustomer, setSelectedCustomer] = useState<CustomerRow | null>(null);
 
@@ -40,22 +82,43 @@ export default function AdminCustomersPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const fetchCustomers = useCallback(async (q: string) => {
+  const fetchCustomers = async (q: string, source: string, page: number) => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/admin/customers?q=${encodeURIComponent(q)}`);
-      const data = await res.json();
+      const res = await fetch(
+        `/api/admin/customers?q=${encodeURIComponent(q)}&source=${encodeURIComponent(source)}&page=${page}&pageSize=${pagination.pageSize}`
+      );
+      const data = (await res.json()) as CustomersResponse;
       if (res.ok) {
         setCustomers(data.customers ?? []);
+        setPagination((prev) => data.pagination ?? prev);
       }
     } finally {
       setLoading(false);
     }
-  }, []);
+  };
 
   useEffect(() => {
-    fetchCustomers("");
-  }, [fetchCustomers]);
+    let cancelled = false;
+    (async () => {
+      try {
+        setLoading(true);
+        const res = await fetch(
+          `/api/admin/customers?q=${encodeURIComponent(query)}&source=${encodeURIComponent(sourceFilter)}&page=1&pageSize=${pagination.pageSize}`
+        );
+        const data = (await res.json()) as CustomersResponse;
+        if (!cancelled && res.ok) {
+          setCustomers(data.customers ?? []);
+          setPagination((prev) => data.pagination ?? prev);
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [query, sourceFilter, pagination.pageSize]);
 
   async function handleAddCustomer(e: React.FormEvent) {
     e.preventDefault();
@@ -76,10 +139,15 @@ export default function AdminCustomersPage() {
       setFullName("");
       setAddress("");
       setShowAdd(false);
-      fetchCustomers(query);
+      fetchCustomers(query, sourceFilter, 1);
     } finally {
       setSubmitting(false);
     }
+  }
+
+  function goToPage(page: number) {
+    if (page < 1 || page > pagination.totalPages) return;
+    fetchCustomers(query, sourceFilter, page);
   }
 
   return (
@@ -88,7 +156,7 @@ export default function AdminCustomersPage() {
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Quản lý Khách hàng</h1>
           <p className="text-sm text-slate-600 mt-1">
-            Tìm kiếm theo tên, số điện thoại đầy đủ hoặc 3 số cuối.
+            Tìm kiếm theo tên hoặc số điện thoại đầy đủ.
           </p>
         </div>
         <Button
@@ -148,11 +216,29 @@ export default function AdminCustomersPage() {
         </form>
       )}
 
-      {/* Search bar */}
+      {/* Bộ lọc nguồn khách */}
+      <div className="flex flex-wrap gap-2">
+        {SOURCE_FILTERS.map((filter) => {
+          const active = sourceFilter === filter.key;
+          return (
+            <Button
+              key={filter.key}
+              type="button"
+              onClick={() => setSourceFilter(filter.key)}
+              variant={active ? "default" : "outline"}
+              className={`text-sm ${active ? "bg-sky-600 text-white" : ""}`}
+            >
+              {filter.label}
+            </Button>
+          );
+        })}
+      </div>
+
+      {/* Tìm kiếm */}
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          fetchCustomers(query);
+          fetchCustomers(query, sourceFilter, 1);
         }}
         className="flex gap-2"
       >
@@ -160,7 +246,7 @@ export default function AdminCustomersPage() {
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
           <input
             type="text"
-            placeholder="Nhập tên, SĐT hoặc 3 số cuối..."
+            placeholder="Nhập tên hoặc SĐT đầy đủ..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             className="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-2 text-sm"
@@ -171,72 +257,205 @@ export default function AdminCustomersPage() {
         </Button>
       </form>
 
-      {/* Table */}
-      <div className="rounded-xl border border-slate-200 bg-white overflow-x-auto">
-        <table className="w-full text-sm text-left">
-          <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
-            <tr>
-              <th className="px-4 py-3 font-medium">Khách hàng</th>
-              <th className="px-4 py-3 font-medium">Số điện thoại</th>
-              <th className="px-4 py-3 font-medium">Địa chỉ</th>
-              <th className="px-4 py-3 font-medium">Số đơn</th>
-              <th className="px-4 py-3 font-medium text-right">Thao tác</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-200">
-            {loading ? (
-              <tr>
-                <td colSpan={5} className="px-4 py-8 text-center text-slate-500">
-                  Đang tải dữ liệu...
-                </td>
-              </tr>
-            ) : customers.length === 0 ? (
-              <tr>
-                <td colSpan={5} className="px-4 py-8 text-center text-slate-500">
-                  Chưa có khách hàng nào.
-                </td>
-              </tr>
-            ) : (
-              customers.map((c) => (
-                <tr
+      {/* Danh sách khách hàng - dạng thẻ cho mobile, bảng cho desktop */}
+      <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+        {loading ? (
+          <div className="px-4 py-8 text-center text-slate-500">
+            Đang tải dữ liệu...
+          </div>
+        ) : customers.length === 0 ? (
+          <div className="px-4 py-8 text-center text-slate-500">
+            Chưa có khách hàng nào.
+          </div>
+        ) : (
+          <>
+            {/* Mobile: thẻ khách hàng */}
+            <div className="sm:hidden space-y-3 p-4">
+              {customers.map((c) => (
+                <div
                   key={c.id}
                   onClick={() =>
-                    setSelectedCustomer(selectedCustomer?.id === c.id ? null : c)
+                    setSelectedCustomer(
+                      selectedCustomer?.id === c.id ? null : c
+                    )
                   }
-                  className="cursor-pointer transition-colors hover:bg-slate-100"
+                  className="cursor-pointer transition-colors hover:bg-slate-50 rounded-xl border border-slate-200 p-4"
                 >
-                  <td className="px-4 py-3 font-medium text-slate-900">{c.fullName}</td>
-                  <td className="px-4 py-3 text-slate-700">{c.phone ?? "Khách tại quầy · không lưu SĐT đầy đủ"}</td>
-                  <td className="px-4 py-3 text-slate-600">{c.address ?? "—"}</td>
-                  <td className="px-4 py-3 text-slate-700">{c._count.orders}</td>
-                  <td className="px-4 py-3 text-right">
+                  <div className="flex items-start justify-between gap-3 mb-2">
+                    <div>
+                      <h3 className="font-semibold text-slate-900">{c.fullName}</h3>
+                      <p className="text-sm text-slate-600">
+                        {c.phone ?? "Chưa có số điện thoại đầy đủ"}
+                      </p>
+                    </div>
+                    <span
+                      className={`px-2.5 py-0.5 rounded text-xs font-medium border ${SOURCE_BADGE_STYLE[c.source] ?? SOURCE_BADGE_STYLE.none}`}
+                    >
+                      {c.sourceLabel}
+                    </span>
+                  </div>
+                  <div className="space-y-1 text-sm text-slate-600 mb-3">
+                    <p>
+                      {c.totalOrders} đơn ·{" "}
+                      {c.totalOrderValue > 0
+                        ? `Tổng giá trị đơn hàng: ${formatVND(c.totalOrderValue)}`
+                        : "Chưa có đơn hàng"}
+                    </p>
+                    <p>
+                      Đơn gần nhất:{" "}
+                      {new Date(c.lastOrderAt).toLocaleDateString("vi-VN")}
+                    </p>
+                    {c.hasAccount && (
+                      <p className="text-xs text-sky-600">
+                        Có tài khoản đăng nhập (
+                        {c.accountActive ? "hoạt động" : "vô hiệu hóa"})
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex justify-end gap-2">
                     <Button
                       size="sm"
                       variant="ghost"
                       onClick={(event) => {
                         event.stopPropagation();
-                        setSelectedCustomer(selectedCustomer?.id === c.id ? null : c);
+                        setSelectedCustomer(
+                          selectedCustomer?.id === c.id ? null : c
+                        );
                       }}
                     >
                       <History className="h-4 w-4 mr-1" />
-                      Lịch sử đơn
+                      Lịch sử
                     </Button>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop: bảng */}
+            <div className="hidden sm:block overflow-x-auto">
+              <table className="w-full text-sm text-left">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                  <tr>
+                    <th className="px-4 py-3 font-medium">Khách hàng</th>
+                    <th className="px-4 py-3 font-medium">Số điện thoại</th>
+                    <th className="px-4 py-3 font-medium">Nguồn khách</th>
+                    <th className="px-4 py-3 font-medium">Số đơn</th>
+                    <th className="px-4 py-3 font-medium text-right">Tổng giá trị đơn hàng</th>
+                    <th className="px-4 py-3 font-medium">Đơn gần nhất</th>
+                    <th className="px-4 py-3 font-medium text-right">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {customers.map((c) => (
+                    <tr
+                      key={c.id}
+                      onClick={() =>
+                        setSelectedCustomer(
+                          selectedCustomer?.id === c.id ? null : c
+                        )
+                      }
+                      className="cursor-pointer transition-colors hover:bg-slate-50"
+                    >
+                      <td className="px-4 py-3 font-medium text-slate-900">
+                        {c.fullName}
+                      </td>
+                      <td className="px-4 py-3 text-slate-700">
+                        {c.phone ?? "Chưa có SĐT đầy đủ"}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`px-2.5 py-0.5 rounded text-xs font-medium border ${SOURCE_BADGE_STYLE[c.source] ?? SOURCE_BADGE_STYLE.none}`}
+                        >
+                          {c.sourceLabel}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-slate-700">
+                        {c.totalOrders}
+                      </td>
+                      <td className="px-4 py-3 text-right text-slate-700">
+                        {c.totalOrderValue > 0
+                          ? formatVND(c.totalOrderValue)
+                          : "—"}
+                      </td>
+                      <td className="px-4 py-3 text-slate-600">
+                        {new Date(c.lastOrderAt).toLocaleDateString("vi-VN")}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setSelectedCustomer(
+                              selectedCustomer?.id === c.id ? null : c
+                            );
+                          }}
+                        >
+                          <History className="h-4 w-4 mr-1" />
+                          Lịch sử
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Phân trang */}
+            <div className="flex items-center justify-between px-4 py-3 border-t border-slate-200">
+              <div className="text-sm text-slate-600">
+                Hiển thị {pagination.page} / {pagination.totalPages} trang ·
+                {pagination.total} khách hàng
+              </div>
+              <div className="flex items-center gap-1">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={pagination.page === 1}
+                  onClick={() => goToPage(pagination.page - 1)}
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={pagination.page === pagination.totalPages}
+                  onClick={() => goToPage(pagination.page + 1)}
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </Button>
+              </div>
+            </div>
+          </>
+        )}
       </div>
 
       {/* Lịch sử đơn của khách đang chọn */}
       {selectedCustomer && (
         <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
-          <h3 className="font-semibold text-slate-900">
-            Lịch sử đơn hàng: {selectedCustomer.fullName} ({selectedCustomer.phone ?? "khách tại quầy"})
-          </h3>
+          <div className="flex items-center justify-between">
+            <h3 className="font-semibold text-slate-900">
+              Lịch sử đơn hàng: {selectedCustomer.fullName}
+            </h3>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setSelectedCustomer(null)}
+            >
+              Đóng
+            </Button>
+          </div>
+          <p className="text-sm text-slate-600">
+            Nguồn: {selectedCustomer.sourceLabel} · Tổng đơn:{" "}
+            {selectedCustomer.totalOrders} · Tổng giá trị đơn hàng:{" "}
+            {selectedCustomer.totalOrderValue > 0
+              ? formatVND(selectedCustomer.totalOrderValue)
+              : "—"}
+          </p>
           {selectedCustomer.orders.length === 0 ? (
-            <p className="text-sm text-slate-500">Khách hàng chưa có đơn hàng nào.</p>
+            <p className="text-sm text-slate-500">
+              Khách hàng chưa có đơn hàng nào.
+            </p>
           ) : (
             <div className="divide-y divide-slate-200 text-sm">
               {selectedCustomer.orders.map((o) => (
@@ -248,15 +467,25 @@ export default function AdminCustomersPage() {
                     >
                       {o.orderCode}
                     </Link>
-                    {o.customerPhoneSuffix && <span className="ml-2 text-xs text-slate-500">SĐT ***{o.customerPhoneSuffix}</span>}
+                    {o.customerPhoneSuffix && (
+                      <span className="ml-2 text-xs text-slate-500">
+                        SĐT ***{o.customerPhoneSuffix}
+                      </span>
+                    )}
                     <span className="ml-3 text-xs text-slate-500">
                       {new Date(o.createdAt).toLocaleDateString("vi-VN")}
                     </span>
                   </div>
                   <div className="flex items-center gap-4">
                     <span className="font-medium">{formatVND(o.totalAmount)}</span>
-                    <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs">
-                      {o.status}
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-xs border ${SOURCE_BADGE_STYLE[o.orderType?.toLowerCase() ?? "none"] ?? SOURCE_BADGE_STYLE.none}`}
+                    >
+                      {o.orderType === "ONLINE"
+                        ? "Đơn online"
+                        : o.orderType === "WALK_IN"
+                        ? "Đơn tại quầy"
+                        : o.orderType}
                     </span>
                   </div>
                 </div>

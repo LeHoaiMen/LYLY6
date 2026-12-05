@@ -48,7 +48,14 @@ export default function AdminDeliveriesPage() {
   }
 
   useEffect(() => {
-    fetchTasks();
+    let cancelled = false;
+    (async () => {
+      await Promise.resolve();
+      if (!cancelled) await fetchTasks();
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   async function updateStatus(taskId: string, status: string) {

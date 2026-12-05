@@ -1,10 +1,10 @@
 import { prisma } from "@/lib/db/prisma";
 import { getSessionFromCookies } from "./session";
 import { AuthError } from "./errors";
+import type { RoleCode } from "./login-redirect";
 
 export { AuthError } from "./errors";
-
-export type RoleCode = "ADMIN" | "MANAGER" | "STAFF" | "SHIPPER" | "CUSTOMER";
+export type { RoleCode } from "./login-redirect";
 
 export interface AuthenticatedUser {
   id: string;

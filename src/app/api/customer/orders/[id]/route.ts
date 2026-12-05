@@ -20,9 +20,62 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
         debtAmount: true,
         createdAt: true,
         updatedAt: true,
-        items: { select: { id: true, serviceName: true, unit: true, estimatedWeight: true, actualWeight: true, subtotal: true } },
-        addresses: { select: { addressType: true, fullAddress: true, latitude: true, longitude: true, locationNotes: true } },
-        deliveryTasks: { select: { taskType: true, status: true } },
+        notes: true,
+        items: {
+          select: {
+            id: true,
+            serviceName: true,
+            unit: true,
+            unitPrice: true,
+            estimatedWeight: true,
+            actualWeight: true,
+            subtotal: true,
+          },
+        },
+        statusHistory: {
+          select: {
+            id: true,
+            fromStatus: true,
+            toStatus: true,
+            note: true,
+            createdAt: true,
+          },
+          orderBy: { createdAt: "desc" },
+        },
+        addresses: {
+          select: {
+            addressType: true,
+            fullAddress: true,
+            latitude: true,
+            longitude: true,
+            locationNotes: true,
+          },
+        },
+        deliveryTasks: {
+          select: {
+            taskType: true,
+            status: true,
+            history: {
+              select: {
+                id: true,
+                fromStatus: true,
+                toStatus: true,
+                createdAt: true,
+              },
+              orderBy: { createdAt: "desc" },
+            },
+          },
+        },
+        paymentTransactions: {
+          select: {
+            id: true,
+            type: true,
+            method: true,
+            amount: true,
+            createdAt: true,
+          },
+          orderBy: { createdAt: "desc" },
+        },
         processing: {
           select: {
             status: true,

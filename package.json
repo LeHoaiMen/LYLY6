@@ -10,7 +10,7 @@
     "lint": "eslint",
     "db:seed:admin": "tsx prisma/seed-admin.ts",
     "db:seed:business": "tsx prisma/seed-business.ts",
-    "test:security": "tsx --test tests/security-regressions.test.ts"
+    "test:security": "tsx --test tests/security-regressions.test.ts tests/unified-login.test.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

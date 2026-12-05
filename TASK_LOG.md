@@ -1,5 +1,23 @@
 # TASK_LOG.md – NHẬT KÝ CÔNG VIỆC DỰ ÁN LY LY 6
 
+## Chuẩn bị phát hành v1 (release preparation)
+- **Trạng thái**: Rà soát và chuẩn bị; không deploy, không commit, không migration.
+- **Phân quyền**: `/tai-khoan` bị giới hạn CUSTOMER ở proxy và server page; CUSTOMER đăng nhập xong về `/`; security tests bổ sung kiểm tra role/path/next (31 test đạt).
+- **Bảo mật đặt lịch**: giao nhận tận nhà tạm khóa ở UI và API do backend chưa xác thực vị trí; luồng mang đồ đến cửa hàng vẫn hoạt động. Thiết kế bảng nonce + unique + transaction đã báo cáo, chờ phê duyệt migration.
+- **Giao diện**: hoàn thiện trang chủ, đặt lịch, danh sách/chi tiết đơn, tài khoản, đăng nhập/đăng ký và BottomNavigation; trạng thái tiếng Việt, responsive mobile.
+- **API chi tiết đơn**: bổ sung notes, lịch sử trạng thái, đơn giá, lịch sử thanh toán và lịch sử giao nhận từ query hiện tại; vẫn lọc theo `customerId` từ session.
+- **ESLint**: sửa 6 error và 2 warning trên toàn `src` mà không dùng eslint-disable; lint hiện sạch.
+- **Kiểm tra release**: `prisma validate`, `tsc --noEmit`, `eslint src`, `test:security` (31/31), `build` (38 route) đều đạt.
+- **Các thành phần chờ**: migration nonce, xác nhận vị trí backend, PWA, thông báo, địa chỉ yêu thích, đặt lại đơn, chỉnh sửa hồ sơ/đổi mật khẩu khách hàng. Xem `RELEASE_CHECKLIST.md`.
+
+## Gộp form đăng nhập khách hàng và quản trị
+- **Trạng thái**: Hoàn thành source code; không thay đổi database, schema, migration hoặc mật khẩu tài khoản.
+- **Thay đổi**: `/dang-nhap` còn một form duy nhất nhận số điện thoại hoặc username và mật khẩu, có hiện/ẩn mật khẩu, trạng thái đang đăng nhập và lỗi tiếng Việt. `/admin/login` chuyển hướng về `/dang-nhap`. Không còn tab hoặc bộ chọn vai trò.
+- **Xác thực**: Tách logic dùng chung trong `credential-policy.ts`; CUSTOMER vẫn tra theo phone và quản trị vẫn tra theo username, dùng Argon2id như cũ. Vai trò lấy từ database sau khi xác thực. API cũ `/api/auth/login` và `/api/admin/auth/login` được giữ và dùng chung logic, không thay thuật toán hash.
+- **Định danh trùng**: Nếu một chuỗi khớp cả phone của khách và username của quản trị, hệ thống kiểm tra mật khẩu trên từng danh tính; chỉ tạo session khi đúng một danh tính khớp. Nếu cả hai cùng khớp, trả thông báo chung và không tạo session.
+- **Điều hướng**: CUSTOMER → `/don-hang`; ADMIN/MANAGER → `/admin`; STAFF → `/admin/orders`; SHIPPER → `/admin/deliveries`; `mustChangePassword` → `/admin/change-password`. `next` được kiểm tra same-origin và giới hạn theo vai trò để chống open redirect và chặn CUSTOMER vào `/admin`. Proxy chuyển người chưa đăng nhập về `/dang-nhap` kèm `next`.
+- **Kiểm tra**: `prisma validate`, `tsc --noEmit`, ESLint trên các file thay đổi, `npm run build` (37 route) và `npm run test:security` 30/30 đạt. HTTP production local xác nhận form hợp nhất, redirect bảo vệ, `/admin/login` → `/dang-nhap`, API lỗi trả 401 chung, CUSTOMER bị chặn khỏi `/admin`, STAFF bị chuyển khỏi khu vực khách hàng và logout xóa cookie. Không chạy migrate/seed hoặc đọc/ghi dữ liệu tài khoản thật.
+
 ## Khắc phục PrismaClientValidationError tại Dashboard Admin
 - **Nguyên nhân**: Prisma Schema khai báo quan hệ nullable `Order.processing -> OrderProcessing`; client generate trong workspace cũng có relation này. Lỗi `Unknown argument processing` phù hợp với Next dev process đang giữ client/runtime bundle cũ. Bảng processing chưa được migration deploy có thể gây P2021 sau khi runtime được làm mới.
 - **Sửa đổi**: Giữ thống kê qua relation đã khai báo; thêm fallback chỉ khi P2021 chỉ rõ bảng `OrderProcessing` chưa tồn tại, dùng các OrderStatus legacy đã có. Lỗi Prisma khác tiếp tục được ném ra. Giữ nguyên branch scope và chỉ ADMIN/MANAGER được xem Dashboard.

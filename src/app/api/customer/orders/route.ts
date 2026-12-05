@@ -67,10 +67,24 @@ export async function POST(request: Request) {
       );
     }
 
+    // Tạm thời vô hiệu hóa giao nhận tận nhà: backend chưa có cơ chế xác thực
+    // vị trí bền vững (token/nonce). Không tạo đơn với tọa độ chưa được xác minh.
+    // Luồng mang đồ đến cửa hàng (DROP_OFF) không cần địa chỉ vẫn hoạt động bình thường.
+    if (parsed.data.deliveryType === "PICKUP_DELIVERY") {
+      return NextResponse.json(
+        {
+          error:
+            "Hiện chưa hỗ trợ nhận và giao tận nhà. Vui lòng chọn mang đồ đến cửa hàng hoặc liên hệ cửa hàng để được hỗ trợ.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const deliveryType: string = parsed.data.deliveryType;
     const pickupAddress =
       parsed.data.pickupLocation?.fullAddress ?? parsed.data.pickupAddress;
     if (
-      parsed.data.deliveryType === "PICKUP_DELIVERY" &&
+      deliveryType === "PICKUP_DELIVERY" &&
       (!pickupAddress || pickupAddress.length < 5)
     ) {
       return NextResponse.json(
@@ -114,7 +128,7 @@ export async function POST(request: Request) {
         : null);
     const deliveryLocation = parsed.data.deliveryLocation ?? pickupLocation;
     if (
-      parsed.data.deliveryType === "PICKUP_DELIVERY" &&
+      deliveryType === "PICKUP_DELIVERY" &&
       (!pickupLocation || pickupLocation.latitude === null || pickupLocation.longitude === null ||
         !deliveryLocation || deliveryLocation.latitude === null || deliveryLocation.longitude === null)
     ) {
@@ -133,7 +147,7 @@ export async function POST(request: Request) {
           status: "PENDING_CONFIRMATION",
           paymentStatus: "UNPAID",
           pickupAddress:
-            parsed.data.deliveryType === "PICKUP_DELIVERY"
+            deliveryType === "PICKUP_DELIVERY"
               ? pickupLocation?.fullAddress
               : null,
           notes: parsed.data.notes,

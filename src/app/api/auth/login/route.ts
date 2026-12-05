@@ -1,9 +1,14 @@
 import { NextResponse } from "next/server";
-import argon2 from "argon2";
-import { prisma } from "@/lib/db/prisma";
+import { authenticateCustomer } from "@/lib/auth/credentials";
 import { loginSchema } from "@/lib/validations/auth";
-import { signSessionToken, setSessionCookie } from "@/lib/auth/session";
+import {
+  signSessionToken,
+  setSessionCookie,
+  SESSION_MAX_AGE_CUSTOMER_REMEMBER,
+} from "@/lib/auth/session";
 import { logAuthRouteFailure } from "@/lib/auth/route-logging";
+
+const INVALID_CREDENTIALS = "Thông tin đăng nhập hoặc mật khẩu không đúng";
 
 export async function POST(request: Request) {
   try {
@@ -17,66 +22,46 @@ export async function POST(request: Request) {
       );
     }
 
-    const { phone, password } = parsed.data;
+    const { phone, password, rememberMe } = parsed.data;
+    const result = await authenticateCustomer(phone, password);
 
-    const user = await prisma.user.findUnique({
-      where: { phone },
-      select: {
-        id: true,
-        phone: true,
-        fullName: true,
-        passwordHash: true,
-        branchId: true,
-        isActive: true,
-        role: { select: { code: true } },
+    if (!result.ok) {
+      return NextResponse.json(
+        { error: INVALID_CREDENTIALS },
+        { status: 401 }
+      );
+    }
+
+    const user = result.user;
+
+    // Chỉ CUSTOMER mới được chọn ghi nhớ 30 ngày.
+    // CUSTOMER không chọn ghi nhớ: cookie session (hết khi đóng trình duyệt).
+    // Các vai trò khác: giữ nguyên cookie 7 ngày (mặc định của setSessionCookie).
+    let maxAge: number | null | undefined = undefined;
+    if (result.role === "CUSTOMER") {
+      maxAge = rememberMe ? SESSION_MAX_AGE_CUSTOMER_REMEMBER : null;
+    }
+
+    const token = await signSessionToken(
+      {
+        userId: user.id,
+        role: result.role,
+        branchId: user.branchId,
       },
-    });
+      maxAge
+    );
 
-    if (!user) {
-      return NextResponse.json(
-        { error: "Số điện thoại hoặc mật khẩu không đúng" },
-        { status: 401 }
-      );
-    }
-
-    if (!user.isActive) {
-      return NextResponse.json(
-        { error: "Tài khoản đã bị khóa" },
-        { status: 403 }
-      );
-    }
-
-    if (user.role.code !== "CUSTOMER") {
-      return NextResponse.json(
-        { error: "Tài khoản quản trị vui lòng đăng nhập tại /admin/login" },
-        { status: 403 }
-      );
-    }
-
-    const isValid = await argon2.verify(user.passwordHash, password);
-    if (!isValid) {
-      return NextResponse.json(
-        { error: "Số điện thoại hoặc mật khẩu không đúng" },
-        { status: 401 }
-      );
-    }
-
-    const token = await signSessionToken({
-      userId: user.id,
-      role: user.role.code,
-      branchId: user.branchId,
-    });
-
-    await setSessionCookie(token);
+    await setSessionCookie(token, maxAge);
 
     return NextResponse.json({
       user: {
         id: user.id,
         phone: user.phone,
         fullName: user.fullName,
-        role: user.role.code,
+        role: result.role,
         branchId: user.branchId,
       },
+      rememberMe: result.role === "CUSTOMER" && rememberMe,
     });
   } catch (error) {
     logAuthRouteFailure("customer-login", error);

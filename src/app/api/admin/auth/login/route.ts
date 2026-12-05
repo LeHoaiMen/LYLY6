@@ -1,25 +1,11 @@
 import { NextResponse } from "next/server";
-import argon2 from "argon2";
-import { prisma } from "@/lib/db/prisma";
+import { authenticateStaff } from "@/lib/auth/credentials";
+import { resolvePostLoginRedirect } from "@/lib/auth/login-redirect";
 import { adminLoginSchema } from "@/lib/validations/auth";
 import { signSessionToken, setSessionCookie } from "@/lib/auth/session";
 import { logAuthRouteFailure } from "@/lib/auth/route-logging";
 
-const STAFF_ROLES = new Set(["ADMIN", "MANAGER", "STAFF", "SHIPPER"]);
-
-function getRedirectPath(role: string): string {
-  switch (role) {
-    case "ADMIN":
-    case "MANAGER":
-      return "/admin";
-    case "STAFF":
-      return "/admin/orders";
-    case "SHIPPER":
-      return "/admin/deliveries";
-    default:
-      return "/";
-  }
-}
+const INVALID_CREDENTIALS = "Thông tin đăng nhập hoặc mật khẩu không đúng";
 
 export async function POST(request: Request) {
   try {
@@ -34,53 +20,20 @@ export async function POST(request: Request) {
     }
 
     const { username, password } = parsed.data;
+    const result = await authenticateStaff(username, password);
 
-    const user = await prisma.user.findUnique({
-      where: { username },
-      select: {
-        id: true,
-        username: true,
-        fullName: true,
-        passwordHash: true,
-        branchId: true,
-        isActive: true,
-        mustChangePassword: true,
-        role: { select: { code: true } },
-      },
-    });
-
-    if (!user) {
+    if (!result.ok) {
       return NextResponse.json(
-        { error: "Tên đăng nhập hoặc mật khẩu không đúng" },
+        { error: INVALID_CREDENTIALS },
         { status: 401 }
       );
     }
 
-    if (!user.isActive) {
-      return NextResponse.json(
-        { error: "Tài khoản đã bị khóa" },
-        { status: 403 }
-      );
-    }
-
-    if (!STAFF_ROLES.has(user.role.code)) {
-      return NextResponse.json(
-        { error: "Tài khoản khách hàng không được phép đăng nhập quản trị" },
-        { status: 403 }
-      );
-    }
-
-    const isValid = await argon2.verify(user.passwordHash, password);
-    if (!isValid) {
-      return NextResponse.json(
-        { error: "Tên đăng nhập hoặc mật khẩu không đúng" },
-        { status: 401 }
-      );
-    }
+    const user = result.user;
 
     const token = await signSessionToken({
       userId: user.id,
-      role: user.role.code,
+      role: result.role,
       branchId: user.branchId,
     });
 
@@ -91,13 +44,14 @@ export async function POST(request: Request) {
         id: user.id,
         username: user.username,
         fullName: user.fullName,
-        role: user.role.code,
+        role: result.role,
         branchId: user.branchId,
         mustChangePassword: user.mustChangePassword,
       },
-      redirectTo: user.mustChangePassword
-        ? "/admin/change-password"
-        : getRedirectPath(user.role.code),
+      redirectTo: resolvePostLoginRedirect({
+        role: result.role,
+        mustChangePassword: user.mustChangePassword,
+      }),
     });
   } catch (error) {
     logAuthRouteFailure("admin-login", error);

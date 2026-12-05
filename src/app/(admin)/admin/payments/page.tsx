@@ -54,7 +54,14 @@ export default function AdminPaymentsPage() {
   }, [q, method, fromDate, toDate]);
 
   useEffect(() => {
-    fetchPayments();
+    let cancelled = false;
+    (async () => {
+      await Promise.resolve();
+      if (!cancelled) await fetchPayments();
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [fetchPayments]);
 
   return (
