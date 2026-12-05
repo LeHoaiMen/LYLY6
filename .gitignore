@@ -29,6 +29,7 @@
 .DS_Store
 *.pem
 *.exe
+*recovery-codes*
 
 # debug
 npm-debug.log*
