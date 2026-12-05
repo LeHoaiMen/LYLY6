@@ -1,0 +1,534 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ==========================================
+// ENUMS
+// ==========================================
+
+enum OrderType {
+  WALK_IN
+  ONLINE
+}
+
+enum DeliveryType {
+  DROP_OFF
+  PICKUP_DELIVERY
+}
+
+enum OrderStatus {
+  PENDING_CONFIRMATION
+  CONFIRMED
+  RECEIVED
+  WASHING
+  DRYING
+  FOLDING
+  READY
+  DELIVERING
+  COMPLETED
+  CANCELLED
+}
+
+enum OrderProcessingStatus {
+  WAITING_FOR_WASH
+  WASHING
+  WASHED
+  DRYING
+  DRIED
+  COMPLETED
+}
+
+enum PaymentStatus {
+  UNPAID
+  PARTIAL
+  PAID
+  PARTIALLY_REFUNDED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  CASH
+  BANK_TRANSFER
+}
+
+enum TransactionType {
+  PAYMENT
+  REFUND
+}
+
+enum ExpenseCategory {
+  UTILITIES
+  SUPPLIES
+  SALARY
+  RENT
+  MAINTENANCE
+  OTHER
+}
+
+enum DeliveryTaskType {
+  PICKUP
+  DELIVERY
+}
+
+enum DeliveryTaskStatus {
+  PENDING
+  ASSIGNED
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+}
+
+enum RoundingRule {
+  NONE
+  CEIL_0_5
+  CEIL_1
+}
+
+enum NotificationType {
+  ORDER_STATUS
+  PAYMENT
+  DELIVERY
+  SYSTEM
+}
+
+enum AddressLocationSource {
+  SEARCH
+  PIN_DRAG
+  GPS
+  MANUAL
+}
+
+// ==========================================
+// MODELS (16 BẢNG)
+// ==========================================
+
+model Branch {
+  id             String   @id @default(cuid())
+  code           String   @unique
+  name           String
+  address        String
+  phone          String?
+  operatingHours Json?
+  settings       Json?
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @db.Timestamptz(6)
+
+  users               User[]
+  services            Service[]
+  orders              Order[]
+  paymentTransactions PaymentTransaction[]
+  expenses            Expense[]
+  cashShifts          CashShift[]
+  cashAdjustments     CashAdjustment[]
+  auditLogs           AuditLog[]
+}
+
+model Role {
+  id          String  @id @default(cuid())
+  code        String  @unique
+  name        String
+  description String?
+
+  users       User[]
+  permissions RolePermission[]
+}
+
+model Permission {
+  id          String  @id @default(cuid())
+  code        String  @unique
+  description String?
+
+  roles RolePermission[]
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+model User {
+  id                 String   @id @default(cuid())
+  username           String?  @unique
+  phone              String?  @unique
+  email              String?  @unique
+  passwordHash       String
+  fullName           String
+  roleId             String
+  branchId           String?
+  isActive           Boolean  @default(true)
+  mustChangePassword Boolean  @default(false)
+  createdAt          DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime @updatedAt @db.Timestamptz(6)
+
+  role                   Role                     @relation(fields: [roleId], references: [id])
+  branch                 Branch?                  @relation(fields: [branchId], references: [id])
+  customerProfile        CustomerProfile?
+  passwordResetTokens    PasswordResetToken[]
+  createdOrders          Order[]                  @relation("OrderCreatedBy")
+  orderStatusChanges     OrderStatusHistory[]
+  orderProcessingChanges OrderProcessingHistory[]
+  updatedOrderProcessing OrderProcessing[]        @relation("ProcessingUpdatedBy")
+  paymentTransactions    PaymentTransaction[]
+  expenses               Expense[]
+  openedShifts           CashShift[]              @relation("ShiftOpenedBy")
+  closedShifts           CashShift[]              @relation("ShiftClosedBy")
+  cashAdjustments        CashAdjustment[]
+  shipperTasks           DeliveryTask[]           @relation("DeliveryShipper")
+  assignedDeliveryTasks  DeliveryTask[]           @relation("DeliveryAssignedBy")
+  deliveryTaskChanges    DeliveryTaskHistory[]
+  notifications          Notification[]
+  auditLogs              AuditLog[]
+
+  @@index([branchId, roleId])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime  @db.Timestamptz(6)
+  usedAt    DateTime? @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model CustomerProfile {
+  id        String   @id @default(cuid())
+  userId    String?  @unique
+  phone     String?  @unique
+  fullName  String
+  address   String?
+  notes     String?
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+
+  user   User?   @relation(fields: [userId], references: [id])
+  orders Order[]
+}
+
+model Service {
+  id             String       @id @default(cuid())
+  branchId       String
+  name           String
+  description    String?
+  unit           String
+  price          Int
+  minWeight      Decimal?     @db.Decimal(8, 2)
+  roundingRule   RoundingRule @default(NONE)
+  surcharge      Int          @default(0)
+  requiresDrying Boolean      @default(true)
+  isActive       Boolean      @default(true)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime     @updatedAt @db.Timestamptz(6)
+
+  branch     Branch      @relation(fields: [branchId], references: [id])
+  orderItems OrderItem[]
+
+  @@index([branchId, isActive])
+}
+
+model Order {
+  id                  String        @id @default(cuid())
+  orderCode           String        @unique
+  branchId            String
+  customerId          String
+  customerPhoneSuffix String?       @db.VarChar(3)
+  createdById         String
+  orderType           OrderType
+  deliveryType        DeliveryType
+  status              OrderStatus
+  paymentStatus       PaymentStatus @default(UNPAID)
+  pickupAddress       String?
+  scheduledAt         DateTime?     @db.Timestamptz(6)
+  subtotal            Int           @default(0)
+  deliveryFee         Int           @default(0)
+  discount            Int           @default(0)
+  totalAmount         Int           @default(0)
+  paidAmount          Int           @default(0)
+  debtAmount          Int           @default(0)
+  notes               String?
+  confirmedAt         DateTime?     @db.Timestamptz(6)
+  createdAt           DateTime      @default(now()) @db.Timestamptz(6)
+  updatedAt           DateTime      @updatedAt @db.Timestamptz(6)
+
+  branch              Branch               @relation(fields: [branchId], references: [id])
+  customer            CustomerProfile      @relation(fields: [customerId], references: [id])
+  createdBy           User                 @relation("OrderCreatedBy", fields: [createdById], references: [id])
+  items               OrderItem[]
+  statusHistory       OrderStatusHistory[]
+  processing          OrderProcessing?
+  paymentTransactions PaymentTransaction[]
+  deliveryTasks       DeliveryTask[]
+  addresses           OrderAddress[]
+
+  @@index([branchId, status])
+  @@index([customerId, createdAt])
+  @@index([customerPhoneSuffix])
+  @@index([orderCode])
+}
+
+model OrderItem {
+  id              String       @id @default(cuid())
+  orderId         String
+  serviceId       String
+  serviceName     String
+  unit            String
+  unitPrice       Int
+  minWeight       Decimal?     @db.Decimal(8, 2)
+  roundingRule    RoundingRule @default(NONE)
+  surcharge       Int          @default(0)
+  requiresDrying  Boolean      @default(true)
+  estimatedWeight Decimal?     @db.Decimal(8, 2)
+  actualWeight    Decimal?     @db.Decimal(8, 2)
+  billableWeight  Decimal?     @db.Decimal(8, 2)
+  subtotal        Int          @default(0)
+
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  service Service @relation(fields: [serviceId], references: [id])
+
+  @@index([orderId])
+}
+
+model OrderProcessing {
+  id             String                @id @default(cuid())
+  orderId        String                @unique
+  status         OrderProcessingStatus @default(WAITING_FOR_WASH)
+  requiresDrying Boolean               @default(true)
+  updatedAt      DateTime              @updatedAt @db.Timestamptz(6)
+  updatedById    String?
+
+  order     Order                    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  updatedBy User?                    @relation("ProcessingUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  history   OrderProcessingHistory[]
+
+  @@index([status, updatedAt])
+}
+
+model OrderProcessingHistory {
+  id           String                 @id @default(cuid())
+  processingId String
+  fromStatus   OrderProcessingStatus?
+  toStatus     OrderProcessingStatus
+  changedById  String
+  note         String?
+  isPublic     Boolean                @default(false)
+  createdAt    DateTime               @default(now()) @db.Timestamptz(6)
+
+  processing OrderProcessing @relation(fields: [processingId], references: [id], onDelete: Cascade)
+  changedBy  User            @relation(fields: [changedById], references: [id])
+
+  @@index([processingId, createdAt])
+}
+
+model OrderStatusHistory {
+  id          String       @id @default(cuid())
+  orderId     String
+  fromStatus  OrderStatus?
+  toStatus    OrderStatus
+  changedById String
+  note        String?
+  createdAt   DateTime     @default(now()) @db.Timestamptz(6)
+
+  order     Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  changedBy User  @relation(fields: [changedById], references: [id])
+
+  @@index([orderId, createdAt])
+}
+
+model PaymentTransaction {
+  id                  String          @id @default(cuid())
+  branchId            String
+  orderId             String
+  shiftId             String?
+  parentTransactionId String?
+  type                TransactionType
+  method              PaymentMethod
+  amount              Int
+  note                String?
+  createdById         String
+  createdAt           DateTime        @default(now()) @db.Timestamptz(6)
+
+  branch            Branch               @relation(fields: [branchId], references: [id])
+  order             Order                @relation(fields: [orderId], references: [id])
+  shift             CashShift?           @relation(fields: [shiftId], references: [id])
+  parentTransaction PaymentTransaction?  @relation("RefundParent", fields: [parentTransactionId], references: [id])
+  refunds           PaymentTransaction[] @relation("RefundParent")
+  createdBy         User                 @relation(fields: [createdById], references: [id])
+
+  @@index([orderId, createdAt])
+  @@index([branchId, createdAt])
+  @@index([shiftId])
+}
+
+model Expense {
+  id          String          @id @default(cuid())
+  branchId    String
+  shiftId     String?
+  category    ExpenseCategory
+  amount      Int
+  method      PaymentMethod
+  description String
+  incurredAt  DateTime        @db.Timestamptz(6)
+  createdById String
+  createdAt   DateTime        @default(now()) @db.Timestamptz(6)
+
+  branch    Branch     @relation(fields: [branchId], references: [id])
+  shift     CashShift? @relation(fields: [shiftId], references: [id])
+  createdBy User       @relation(fields: [createdById], references: [id])
+
+  @@index([branchId, incurredAt])
+  @@index([shiftId])
+}
+
+model CashShift {
+  id           String    @id @default(cuid())
+  branchId     String
+  openedById   String
+  closedById   String?
+  openedAt     DateTime  @default(now()) @db.Timestamptz(6)
+  closedAt     DateTime? @db.Timestamptz(6)
+  openingCash  Int
+  cashIn       Int?
+  cashOut      Int?
+  transferIn   Int?
+  transferOut  Int?
+  expectedCash Int?
+  actualCash   Int?
+  discrepancy  Int?
+  note         String?
+  isClosed     Boolean   @default(false)
+
+  branch              Branch               @relation(fields: [branchId], references: [id])
+  openedBy            User                 @relation("ShiftOpenedBy", fields: [openedById], references: [id])
+  closedBy            User?                @relation("ShiftClosedBy", fields: [closedById], references: [id])
+  paymentTransactions PaymentTransaction[]
+  expenses            Expense[]
+  adjustments         CashAdjustment[]
+
+  @@index([branchId, isClosed])
+}
+
+model CashAdjustment {
+  id          String   @id @default(cuid())
+  branchId    String
+  shiftId     String
+  amount      Int
+  reason      String
+  createdById String
+  createdAt   DateTime @default(now()) @db.Timestamptz(6)
+
+  branch    Branch    @relation(fields: [branchId], references: [id])
+  shift     CashShift @relation(fields: [shiftId], references: [id])
+  createdBy User      @relation(fields: [createdById], references: [id])
+
+  @@index([shiftId])
+}
+
+model DeliveryTask {
+  id            String             @id @default(cuid())
+  orderId       String
+  shipperId     String?
+  assignedById  String?
+  taskType      DeliveryTaskType
+  address       String
+  status        DeliveryTaskStatus @default(PENDING)
+  attemptCount  Int                @default(0)
+  failureReason String?
+  scheduledAt   DateTime?          @db.Timestamptz(6)
+  completedAt   DateTime?          @db.Timestamptz(6)
+  createdAt     DateTime           @default(now()) @db.Timestamptz(6)
+  updatedAt     DateTime           @updatedAt @db.Timestamptz(6)
+
+  order      Order                 @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  shipper    User?                 @relation("DeliveryShipper", fields: [shipperId], references: [id])
+  assignedBy User?                 @relation("DeliveryAssignedBy", fields: [assignedById], references: [id])
+  history    DeliveryTaskHistory[]
+
+  @@index([orderId])
+  @@index([shipperId, status])
+}
+
+model DeliveryTaskHistory {
+  id          String              @id @default(cuid())
+  taskId      String
+  fromStatus  DeliveryTaskStatus?
+  toStatus    DeliveryTaskStatus
+  changedById String
+  note        String?
+  createdAt   DateTime            @default(now()) @db.Timestamptz(6)
+
+  task      DeliveryTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  changedBy User         @relation(fields: [changedById], references: [id])
+
+  @@index([taskId, createdAt])
+}
+
+model OrderAddress {
+  id                String                @id @default(cuid())
+  orderId           String
+  addressType       DeliveryTaskType
+  fullAddress       String
+  street            String?
+  ward              String?
+  city              String?
+  latitude          Decimal?              @db.Decimal(10, 7)
+  longitude         Decimal?              @db.Decimal(10, 7)
+  locationNotes     String?
+  source            AddressLocationSource @default(SEARCH)
+  gpsAccuracyMeters Decimal?              @db.Decimal(8, 2)
+  confirmedAt       DateTime              @db.Timestamptz(6)
+  createdAt         DateTime              @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime              @updatedAt @db.Timestamptz(6)
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, addressType])
+  @@index([orderId])
+}
+
+model Notification {
+  id             String           @id @default(cuid())
+  userId         String
+  type           NotificationType
+  title          String
+  message        String
+  isRead         Boolean          @default(false)
+  relatedOrderId String?
+  createdAt      DateTime         @default(now()) @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  branchId   String?
+  actorId    String
+  action     String
+  entityType String
+  entityId   String
+  oldData    Json?
+  newData    Json?
+  ipAddress  String?
+  createdAt  DateTime @default(now()) @db.Timestamptz(6)
+
+  branch Branch? @relation(fields: [branchId], references: [id])
+  actor  User    @relation(fields: [actorId], references: [id])
+
+  @@index([branchId, createdAt])
+  @@index([entityType, entityId])
+}

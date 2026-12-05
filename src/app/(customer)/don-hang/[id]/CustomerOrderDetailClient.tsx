@@ -1,0 +1,29 @@
+"use client";
+
+import { use, useEffect, useState } from "react";
+import Link from "next/link";
+import { BrandLogo } from "@/components/brand/BrandLogo";
+import { Button } from "@/components/ui/button";
+import { BackLink } from "@/components/ui/back-link";
+import { formatVND } from "@/lib/format";
+
+const LABELS: Record<string, string> = { WAITING_FOR_WASH: "Chờ giặt", WASHING: "Đang giặt", WASHED: "Đã giặt", DRYING: "Đang sấy", DRIED: "Đã sấy xong", COMPLETED: "Hoàn tất xử lý" };
+interface OrderDetail {
+  id: string; orderCode: string; status: string; paymentStatus: string; deliveryType: string;
+  totalAmount: number; paidAmount: number; debtAmount: number; createdAt: string;
+  items: { id: string; serviceName: string; unit: string; estimatedWeight: string | null; actualWeight: string | null; subtotal: number }[];
+  addresses: { addressType: string; fullAddress: string; latitude: string | null; longitude: string | null; locationNotes: string | null }[];
+  deliveryTasks: { taskType: string; status: string }[];
+  processing: { status: string; requiresDrying: boolean; updatedAt: string; history: { id: string; fromStatus: string | null; toStatus: string; note: string | null; createdAt: string }[] } | null;
+}
+
+export default function CustomerOrderDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = use(params);
+  const [order, setOrder] = useState<OrderDetail | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => { let active = true; fetch(`/api/customer/orders/${encodeURIComponent(id)}`).then(async (response) => { const data = await response.json(); if (!response.ok) throw new Error(data.error ?? "Không tải được đơn hàng"); return data.order as OrderDetail; }).then((value) => { if (active) setOrder(value); }).catch((reason) => { if (active) setError(reason instanceof Error ? reason.message : "Không tải được đơn hàng"); }); return () => { active = false; }; }, [id]);
+  return <main className="min-h-screen bg-slate-50 px-4 py-8"><div className="mx-auto max-w-3xl space-y-5"><BrandLogo href="/" imageSize={42} /><BackLink href="/don-hang">Đơn hàng của tôi</BackLink>{error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</p>}{!order && !error && <p className="rounded-lg bg-white p-6 text-center text-sm text-slate-500">Đang tải chi tiết đơn hàng…</p>}{order && <><header className="rounded-xl border border-slate-200 bg-white p-5"><p className="text-sm text-slate-500">Đơn hàng</p><h1 className="text-2xl font-bold text-sky-800">{order.orderCode}</h1><p className="mt-1 text-sm text-slate-600">{new Date(order.createdAt).toLocaleString("vi-VN")} · Trạng thái đơn: {order.status}</p></header>
+    <section className="rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-semibold">Tiến độ giặt/sấy</h2>{order.processing ? <><p className="mt-1 text-sm text-slate-600">Hiện tại: <strong>{LABELS[order.processing.status] ?? order.processing.status}</strong>{!order.processing.requiresDrying && " · Đơn không cần sấy"}</p><ol className="mt-3 flex flex-wrap gap-2">{["WAITING_FOR_WASH", "WASHING", "WASHED", ...(order.processing.requiresDrying ? ["DRYING", "DRIED"] : []), "COMPLETED"].map((status) => { const active = order.processing!.history.some((event) => event.toStatus === status) || order.processing!.status === status; return <li key={status} className={`rounded-full px-3 py-1 text-xs ${active ? "bg-sky-100 text-sky-800" : "bg-slate-100 text-slate-500"}`}>{LABELS[status]}</li>; })}</ol><p className="mt-2 text-xs text-slate-500">Cập nhật gần nhất: {new Date(order.processing.updatedAt).toLocaleString("vi-VN")}</p><ul className="mt-3 space-y-2">{order.processing.history.map((event) => <li key={event.id} className="border-t border-slate-100 pt-2 text-sm"><strong>{LABELS[event.toStatus]}</strong> · {new Date(event.createdAt).toLocaleString("vi-VN")}{event.note && <p className="text-slate-600">{event.note}</p>}</li>)}</ul></> : <p className="mt-1 text-sm text-slate-600">Đơn được tạo trước khi bật nhật ký tiến độ chi tiết. Trạng thái đơn hiện tại: {order.status}.</p>}</section>
+    {order.addresses.length > 0 && <section className="rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-semibold">Địa chỉ giao nhận</h2><div className="mt-3 space-y-4">{order.addresses.map((address) => <div key={address.addressType} className="border-t border-slate-100 pt-3"><p className="text-xs font-medium uppercase text-slate-500">{address.addressType === "PICKUP" ? "Lấy đồ" : "Giao đồ"}</p><p className="mt-1 text-sm">{address.fullAddress}</p>{address.locationNotes && <p className="text-sm text-slate-600">Ghi chú: {address.locationNotes}</p>}{address.latitude && address.longitude && <a className="mt-1 inline-block text-sm text-sky-700 hover:underline" href={`https://www.google.com/maps?q=${address.latitude},${address.longitude}`} target="_blank" rel="noopener noreferrer">Mở vị trí trên bản đồ</a>}</div>)}</div></section>}
+    <section className="rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-semibold">Dịch vụ</h2><ul className="mt-2 divide-y divide-slate-100">{order.items.map((item) => <li key={item.id} className="flex justify-between gap-4 py-3 text-sm"><span>{item.serviceName} · {item.actualWeight ? `${Number(item.actualWeight)} ${item.unit}` : `${Number(item.estimatedWeight ?? 0)} ${item.unit} (ước tính)`}</span><strong>{item.subtotal > 0 ? formatVND(item.subtotal) : "Chờ cân đo"}</strong></li>)}</ul><div className="mt-3 border-t border-slate-100 pt-3 text-sm"><p>Thanh toán: {order.paymentStatus}</p><p>Tổng: {order.totalAmount > 0 ? formatVND(order.totalAmount) : "Chờ cân đo"} · Đã trả: {formatVND(order.paidAmount)} · Còn lại: {formatVND(order.debtAmount)}</p></div></section><div className="flex justify-end"><Link href="/don-hang"><Button variant="outline">Về danh sách đơn</Button></Link></div></>}</div></main>;
+}
