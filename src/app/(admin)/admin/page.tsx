@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/auth/rbac";
 import { getBranchScope } from "@/lib/auth/access-policies";
 import { prisma } from "@/lib/db/prisma";
 import { formatVND } from "@/lib/format";
+import { deletedAtFilter, softDeleteReady } from "@/lib/db/soft-delete-compat";
 import { ShoppingBag, Banknote, AlertCircle, Users } from "lucide-react";
 
 export const instant = false;
@@ -26,25 +27,39 @@ async function countProcessing(scope: { branchId?: string }) {
     processing: { is: null },
     status: { in: statuses as never[] },
   });
+  const processingIn = (statuses: string[]) => ({
+    processing: { is: { status: { in: statuses as never[] } } },
+  });
+
   try {
-    const [washing, washed, drying, completed] = await Promise.all([
-      prisma.order.count({ where: { ...scope, OR: [{ processing: { is: { status: "WASHING" } } }, legacyProcessing(["WASHING"])] } }),
-      prisma.order.count({ where: { ...scope, OR: [{ processing: { is: { status: "WASHED" } } }, legacyProcessing(["FOLDING"])] } }),
-      prisma.order.count({ where: { ...scope, OR: [{ processing: { is: { status: "DRYING" } } }, legacyProcessing(["DRYING"])] } }),
-      prisma.order.count({ where: { ...scope, OR: [{ processing: { is: { status: "COMPLETED" } } }, legacyProcessing(["READY", "COMPLETED"])] } }),
+    // Các mốc trung gian WASHED/DRYING/DRIED đều gộp vào “Đang giặt”.
+    const [washing, completed] = await Promise.all([
+      prisma.order.count({
+        where: {
+          ...scope,
+          OR: [
+            processingIn(["WASHING", "WASHED", "DRYING", "DRIED"]),
+            legacyProcessing(["WASHING", "DRYING", "FOLDING"]),
+          ],
+        },
+      }),
+      prisma.order.count({
+        where: {
+          ...scope,
+          OR: [processingIn(["COMPLETED"]), legacyProcessing(["READY", "COMPLETED"])],
+        },
+      }),
     ]);
-    return { washing, washed, drying, completed };
+    return { washing, completed };
   } catch (error) {
     // The feature migration may not yet be present in the target database.
     // Preserve useful legacy counts without hiding unrelated Prisma failures.
     if (!isMissingProcessingTable(error)) throw error;
-    const [washing, washed, drying, completed] = await Promise.all([
-      prisma.order.count({ where: { ...scope, status: "WASHING" } }),
-      prisma.order.count({ where: { ...scope, status: "FOLDING" } }),
-      prisma.order.count({ where: { ...scope, status: "DRYING" } }),
+    const [washing, completed] = await Promise.all([
+      prisma.order.count({ where: { ...scope, status: { in: ["WASHING", "DRYING", "FOLDING"] } } }),
       prisma.order.count({ where: { ...scope, status: { in: ["READY", "COMPLETED"] } } }),
     ]);
-    return { washing, washed, drying, completed };
+    return { washing, completed };
   }
 }
 
@@ -55,7 +70,10 @@ export default async function AdminDashboardPage() {
   }
 
   const branchId = getBranchScope(user);
+  const ready = await softDeleteReady();
   const scope = branchId ? { branchId } : {};
+  // Chỉ số vận hành không tính đơn/hồ sơ đã lưu trữ (khi cột đã tồn tại).
+  const activeScope = { ...scope, ...deletedAtFilter(ready) };
   const [
     totalOrders,
     activeOrders,
@@ -67,23 +85,28 @@ export default async function AdminDashboardPage() {
     waitingDelivery,
     processingCounts,
   ] = await Promise.all([
-    prisma.order.count({ where: scope }),
-    prisma.order.count({ where: { ...scope, status: { notIn: ["COMPLETED", "CANCELLED"] } } }),
-    prisma.customerProfile.count({ where: branchId ? { orders: { some: { branchId } } } : {} }),
-    prisma.order.aggregate({ where: scope, _sum: { paidAmount: true } }),
-    prisma.order.aggregate({ where: scope, _sum: { debtAmount: true } }),
-    prisma.order.count({ where: { ...scope, createdAt: { gte: todayStartInVn() } } }),
-    prisma.order.count({ where: { ...scope, status: "PENDING_CONFIRMATION" } }),
-    prisma.order.count({ where: { ...scope, OR: [{ status: { in: ["READY", "DELIVERING"] } }, { deliveryTasks: { some: { status: { in: ["PENDING", "ASSIGNED", "IN_PROGRESS"] } } } }] } }),
-    countProcessing(scope),
+    prisma.order.count({ where: activeScope }),
+    prisma.order.count({ where: { ...activeScope, status: { notIn: ["COMPLETED", "CANCELLED"] } } }),
+    prisma.customerProfile.count({
+      where: {
+        ...deletedAtFilter(ready),
+        ...(branchId
+          ? { orders: { some: { branchId, ...deletedAtFilter(ready) } } }
+          : {}),
+      },
+    }),
+    prisma.order.aggregate({ where: activeScope, _sum: { paidAmount: true } }),
+    prisma.order.aggregate({ where: activeScope, _sum: { debtAmount: true } }),
+    prisma.order.count({ where: { ...activeScope, createdAt: { gte: todayStartInVn() } } }),
+    prisma.order.count({ where: { ...activeScope, status: "PENDING_CONFIRMATION" } }),
+    prisma.order.count({ where: { ...activeScope, OR: [{ status: { in: ["READY", "DELIVERING"] } }, { deliveryTasks: { some: { status: { in: ["PENDING", "ASSIGNED", "IN_PROGRESS"] } } } }] } }),
+    countProcessing(activeScope),
   ]);
 
   const cards = [
     ["Đơn mới hôm nay", newToday],
     ["Chờ xác nhận", waitingConfirm],
     ["Đang giặt", processingCounts.washing],
-    ["Đã giặt", processingCounts.washed],
-    ["Đang sấy", processingCounts.drying],
     ["Hoàn tất xử lý", processingCounts.completed],
     ["Chờ giao/nhận", waitingDelivery],
   ] as const;
@@ -102,7 +125,7 @@ export default async function AdminDashboardPage() {
       </div>
       <section>
         <h2 className="mb-3 text-sm font-semibold text-slate-700">Vận hành hôm nay</h2>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-7">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
           {cards.map(([label, value]) => <div key={label} className="rounded-xl border border-slate-200 bg-white p-4"><p className="text-xs text-slate-500">{label}</p><p className="mt-2 text-2xl font-bold text-slate-900">{value}</p></div>)}
         </div>
       </section>

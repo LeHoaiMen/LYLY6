@@ -29,6 +29,6 @@
 
 ## 5. Trạng thái phát hành v1 (đối chiếu code)
 - CUSTOMER sau đăng nhập về `/`; `/tai-khoan` chỉ dành cho CUSTOMER; role nhân viên/quản trị về trang tương ứng.
-- Đặt lịch online chỉ hỗ trợ `DROP_OFF` (mang đồ đến cửa hàng). `PICKUP_DELIVERY` bị tạm khóa ở UI và API do backend chưa xác thực vị trí ghim.
+- Đặt lịch online hỗ trợ `DROP_OFF`; `PICKUP_DELIVERY` đã có luồng xác nhận vị trí phía server nhưng chờ migration bảng nonce trước khi dùng Production. Không tự áp dụng bán kính giao nhận khi chưa có quy định.
 - Chưa có API chỉnh sửa hồ sơ, đổi mật khẩu hoặc quên mật khẩu cho khách hàng. Chưa có thông báo, PWA, địa chỉ yêu thích, đặt lại đơn.
 - Biến môi trường Production: `DATABASE_URL`, `AUTH_SECRET` (bắt buộc); `DIRECT_URL` (migrate/seed). Không cần API key bản đồ. Xem `RELEASE_CHECKLIST.md`.

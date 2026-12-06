@@ -2,12 +2,16 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { requirePermission, AuthError } from "@/lib/auth/rbac";
 import {
+  activeOrderWhereForBranch,
   assertPaymentRoleAllowed,
   getBranchScope,
   orderWhereForBranch,
 } from "@/lib/auth/access-policies";
+import { orderOmit, softDeleteReady } from "@/lib/db/soft-delete-compat";
+import { ORDER_SELECT } from "@/lib/db/record-select";
+import { apiErrorMessage } from "@/lib/db/error-message";
+import { calculatePaymentState } from "@/lib/payments/calculation";
 import { paymentSchema } from "@/lib/validations/business";
-import { PaymentStatus } from "@prisma/client";
 
 function buildDateRange(fromDate?: string | null, toDate?: string | null) {
   if (!fromDate && !toDate) return undefined;
@@ -28,6 +32,7 @@ export async function GET(request: Request) {
     const user = await requirePermission("payment:collect");
     assertPaymentRoleAllowed(user);
     const branchId = getBranchScope(user);
+    const ready = await softDeleteReady();
     const { searchParams } = new URL(request.url);
     const q = searchParams.get("q")?.trim();
     const method = searchParams.get("method");
@@ -57,6 +62,7 @@ export async function GET(request: Request) {
           select: {
             id: true,
             orderCode: true,
+            ...(ready ? { deletedAt: true } : {}),
             customerPhoneSuffix: true,
             customer: { select: { fullName: true, phone: true } },
           },
@@ -115,11 +121,15 @@ export async function POST(request: Request) {
         : await requirePermission("payment:collect");
     assertPaymentRoleAllowed(user);
     const branchId = getBranchScope(user);
+    const ready = await softDeleteReady();
 
     const result = await prisma.$transaction(async (tx) => {
       const order = await tx.order.findFirst({
-        where: orderWhereForBranch(orderId, branchId),
+        where: ready
+          ? activeOrderWhereForBranch(orderId, branchId)
+          : orderWhereForBranch(orderId, branchId),
         include: { paymentTransactions: true },
+        omit: orderOmit(ready),
       });
 
       if (!order) {
@@ -145,6 +155,23 @@ export async function POST(request: Request) {
         }
       }
 
+      // Chống ghi nhận trùng khi client bấm nhanh nhiều lần: cùng đơn,
+      // cùng số tiền/phương thức trong cửa sổ ngắn và cùng người thu.
+      const duplicate = await tx.paymentTransaction.findFirst({
+        where: {
+          orderId: order.id,
+          type,
+          method,
+          amount,
+          createdById: user.id,
+          createdAt: { gte: new Date(Date.now() - 5000) },
+        },
+        select: { id: true },
+      });
+      if (duplicate) {
+        throw new AuthError("Giao dịch trùng lặp trong thời gian ngắn; vui lòng thử lại sau.", 409);
+      }
+
       const createdTx = await tx.paymentTransaction.create({
         data: {
           branchId: order.branchId,
@@ -159,24 +186,11 @@ export async function POST(request: Request) {
       });
 
       const allTx = [...order.paymentTransactions, createdTx];
-      const totalPayment = allTx
-        .filter((t) => t.type === "PAYMENT")
-        .reduce((s, t) => s + t.amount, 0);
-      const totalRefund = allTx
-        .filter((t) => t.type === "REFUND")
-        .reduce((s, t) => s + t.amount, 0);
-
-      const netPaidAmount = totalPayment - totalRefund;
-      const debtAmount = Math.max(0, order.totalAmount - netPaidAmount);
-
-      let paymentStatus: PaymentStatus = "UNPAID";
-      if (totalRefund > 0) {
-        paymentStatus = netPaidAmount <= 0 ? "REFUNDED" : "PARTIALLY_REFUNDED";
-      } else if (netPaidAmount >= order.totalAmount && order.totalAmount > 0) {
-        paymentStatus = "PAID";
-      } else if (netPaidAmount > 0) {
-        paymentStatus = "PARTIAL";
-      }
+      const {
+        netPaidAmount,
+        debtAmount,
+        paymentStatus,
+      } = calculatePaymentState(order.totalAmount, allTx);
 
       const updatedOrder = await tx.order.update({
         where: { id: order.id },
@@ -184,6 +198,28 @@ export async function POST(request: Request) {
           paidAmount: netPaidAmount,
           debtAmount,
           paymentStatus,
+        },
+        // Không select deletedAt: cột này có thể chưa tồn tại trên DB.
+        select: ORDER_SELECT,
+      });
+
+      await tx.auditLog.create({
+        data: {
+          branchId: order.branchId,
+          actorId: user.id,
+          action: type === "REFUND" ? "PAYMENT_REFUND" : "PAYMENT_COLLECT",
+          entityType: "PaymentTransaction",
+          entityId: createdTx.id,
+          newData: {
+            orderId: order.id,
+            orderCode: order.orderCode,
+            type,
+            method,
+            amount,
+            paidAmount: netPaidAmount,
+            debtAmount,
+            paymentStatus,
+          },
         },
       });
 
@@ -195,6 +231,10 @@ export async function POST(request: Request) {
     if (err instanceof AuthError) {
       return NextResponse.json({ error: err.message }, { status: err.status });
     }
-    return NextResponse.json({ error: "Không thể ghi nhận giao dịch" }, { status: 500 });
+    console.error("[payments] collect/refund failed:", err);
+    return NextResponse.json(
+      { error: apiErrorMessage(err, "Không thể ghi nhận giao dịch") },
+      { status: 500 }
+    );
   }
 }

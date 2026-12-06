@@ -1,14 +1,16 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { AuthError, requireRole } from "@/lib/auth/rbac";
+import { deletedAtFilter, softDeleteReady } from "@/lib/db/soft-delete-compat";
 
 export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const user = await requireRole(["CUSTOMER"]);
     if (!user.customerProfileId) throw new AuthError("Không tìm thấy hồ sơ khách hàng", 403);
+    const ready = await softDeleteReady();
     const { id } = await context.params;
     const order = await prisma.order.findFirst({
-      where: { id, customerId: user.customerProfileId },
+      where: { id, customerId: user.customerProfileId, ...deletedAtFilter(ready) },
       select: {
         id: true,
         orderCode: true,

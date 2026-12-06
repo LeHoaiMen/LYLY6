@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { BrandLogo } from "@/components/brand/BrandLogo";
 import BottomNavigation from "@/components/customer/BottomNavigation";
 import { formatVND } from "@/lib/format";
+import { processingDisplayLabel } from "@/lib/orders/processing";
 import {
   AlertCircle,
   CalendarCheck,
@@ -65,15 +66,6 @@ const STATUS_LABELS: Record<string, string> = {
   DELIVERING: "Đang giao",
   COMPLETED: "Hoàn tất",
   CANCELLED: "Đã hủy",
-};
-
-const PROCESSING_LABELS: Record<string, string> = {
-  WAITING_FOR_WASH: "Chờ giặt",
-  WASHING: "Đang giặt",
-  WASHED: "Đã giặt",
-  DRYING: "Đang sấy",
-  DRIED: "Đã sấy",
-  COMPLETED: "Hoàn tất xử lý",
 };
 
 const PAYMENT_LABELS: Record<string, string> = {
@@ -281,8 +273,7 @@ export default function CustomerOrdersPage() {
               <div className="mt-3 flex flex-wrap gap-2 text-xs">
                 {order.processing && (
                   <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-emerald-700 border border-emerald-200">
-                    Giặt sấy:{" "}
-                    {PROCESSING_LABELS[order.processing.status] ?? "Đang cập nhật"}
+                    Giặt sấy: {processingDisplayLabel(order.processing.status)}
                   </span>
                 )}
                 <span className="rounded-full bg-slate-100 px-2.5 py-1 text-slate-700">
@@ -296,6 +287,13 @@ export default function CustomerOrdersPage() {
                   </span>
                 )}
               </div>
+
+              {order.processing && (
+                <p className="mt-2 text-xs text-slate-500">
+                  Cập nhật tiến độ lúc:{" "}
+                  {new Date(order.processing.updatedAt).toLocaleString("vi-VN")}
+                </p>
+              )}
 
               <div className="mt-3 flex items-center justify-between gap-3 border-t border-slate-100 pt-3">
                 <span className="text-sm text-slate-600">

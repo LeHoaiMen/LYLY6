@@ -82,7 +82,6 @@ export default function AdminReportsPage() {
   const cards = [
     { label: "Doanh thu ghi nhận", value: formatVND(report.recognizedRevenue), sub: `${report.orderCount} đơn hàng` },
     { label: "Tiền thực thu (Dòng tiền)", value: formatVND(report.actualCollected), sub: "Đã trừ hoàn tiền" },
-    { label: "Tiền hoàn lại", value: formatVND(report.totalRefund), sub: "Tổng giao dịch REFUND" },
     { label: "Công nợ còn phải thu", value: formatVND(report.totalDebt), sub: "Tổng dư nợ đơn hàng" },
     { label: "Chi phí vận hành", value: formatVND(report.totalExpense), sub: "Tổng chi trong kỳ" },
     { label: "Lợi nhuận ước tính", value: formatVND(report.estimatedProfit), sub: "Doanh thu ghi nhận - Chi phí" },

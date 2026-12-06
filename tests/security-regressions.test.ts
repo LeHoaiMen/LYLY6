@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  activeOrderWhereForBranch,
   assertOrderDetailRole,
   assertPaymentRoleAllowed,
   customerProfilesWhereForBranch,
+  customerWhereForBranch,
   deliveryTasksWhereForActor,
   getBranchScope,
   orderWhereForBranch,
@@ -17,10 +19,44 @@ import {
 } from "../src/lib/auth/customer-registration";
 import { resolveBootstrapAdminPassword } from "../prisma/bootstrap-admin-password";
 import { normalizeCoordinates } from "../src/lib/maps/location";
-import { buildOrderLocationSnapshots } from "../src/lib/maps/order-locations";
+import {
+  buildOrderLocationSnapshots,
+  buildOrderMapMarkers,
+} from "../src/lib/maps/order-locations";
 import { onlineOrderSchema } from "../src/lib/validations/online-order";
-import { createWalkInOrderSchema } from "../src/lib/validations/business";
-import { canUpdateOrderProcessing, processingStages, processingStatusFromLegacyOrder } from "../src/lib/orders/processing";
+import {
+  createWalkInOrderSchema,
+  editCustomerSchema,
+  expenseSchema,
+} from "../src/lib/validations/business";
+import {
+  expenseDateRange,
+  expenseWhereForBranch,
+} from "../src/lib/expenses/expense-query";
+import {
+  customerOmit,
+  deletedAtFilter,
+  orderOmit,
+} from "../src/lib/db/soft-delete-compat";
+import { calculatePaymentState } from "../src/lib/payments/calculation";
+import { apiErrorMessage } from "../src/lib/db/error-message";
+import { editOrderSchema } from "../src/lib/validations/order-edit";
+import { calculateBillableWeight, calculateItemSubtotal } from "../src/lib/pricing";
+import {
+  canApplyEditedTotal,
+  editedDebtAmount,
+  editedPaymentStatus,
+} from "../src/lib/orders/order-edit";
+import {
+  PROCESSING_DISPLAY_LABELS,
+  PROCESSING_DISPLAY_STAGES,
+  canUpdateOrderProcessing,
+  processingDisplayLabel,
+  processingStages,
+  processingStatusFromLegacyOrder,
+  toProcessingDisplayStatus,
+  toStoredProcessingStatus,
+} from "../src/lib/orders/processing";
 
 const registrationInput = {
   phone: "0912345678",
@@ -86,9 +122,25 @@ test("order and customer queries are constrained to the assigned branch", () => 
     branchId: "branch-a",
   });
   assert.deepEqual(customerProfilesWhereForBranch(branchId), {
-    orders: { some: { branchId: "branch-a" } },
+    orders: { some: { branchId: "branch-a", deletedAt: null } },
+    deletedAt: null,
   });
-  assert.deepEqual(ordersWhereForBranch(branchId), { branchId: "branch-a" });
+  assert.deepEqual(ordersWhereForBranch(branchId), {
+    branchId: "branch-a",
+    deletedAt: null,
+  });
+  assert.deepEqual(
+    activeOrderWhereForBranch("order-a", branchId),
+    { id: "order-a", branchId: "branch-a", deletedAt: null }
+  );
+  assert.deepEqual(
+    customerWhereForBranch("customer-a", branchId),
+    {
+      id: "customer-a",
+      orders: { some: { branchId: "branch-a", deletedAt: null } },
+      deletedAt: null,
+    }
+  );
 
   assert.equal(getBranchScope({ role: "ADMIN", branchId: null }), undefined);
   assert.deepEqual(orderWhereForBranch("order-global", undefined), {
@@ -98,6 +150,22 @@ test("order and customer queries are constrained to the assigned branch", () => 
     () => getBranchScope({ role: "MANAGER", branchId: null }),
     (error: unknown) => error instanceof AuthError && error.status === 403
   );
+});
+
+test("archived views opt in explicitly while active queries exclude soft-deleted rows", () => {
+  assert.deepEqual(ordersWhereForBranch("branch-a", true), { branchId: "branch-a" });
+  assert.deepEqual(ordersWhereForBranch(undefined), { deletedAt: null });
+  assert.deepEqual(customerProfilesWhereForBranch("branch-a", true), {
+    orders: { some: { branchId: "branch-a" } },
+  });
+  assert.deepEqual(customerWhereForBranch("customer-a", "branch-a", true), {
+    id: "customer-a",
+    orders: { some: { branchId: "branch-a" } },
+  });
+  assert.deepEqual(activeOrderWhereForBranch("order-a", undefined), {
+    id: "order-a",
+    deletedAt: null,
+  });
 });
 
 test("order detail is limited to admin, manager, and staff roles", () => {
@@ -115,18 +183,22 @@ test("order detail is limited to admin, manager, and staff roles", () => {
 test("delivery location queries only include a shipper's assigned tasks", () => {
   assert.deepEqual(
     deliveryTasksWhereForActor({ role: "SHIPPER", id: "shipper-a", branchId: "branch-a" }),
-    { shipperId: "shipper-a", order: { branchId: "branch-a" } }
+    { shipperId: "shipper-a", order: { branchId: "branch-a", deletedAt: null } }
   );
   assert.deepEqual(
     deliveryTasksWhereForActor({ role: "MANAGER", id: "manager-a", branchId: "branch-a" }),
-    { order: { branchId: "branch-a" } }
+    { order: { branchId: "branch-a", deletedAt: null } }
   );
   assert.deepEqual(
     deliveryTasksWhereForActor({ role: "STAFF", id: "staff-a", branchId: "branch-a" }),
-    { order: { branchId: "branch-a" } }
+    { order: { branchId: "branch-a", deletedAt: null } }
   );
   assert.deepEqual(
     deliveryTasksWhereForActor({ role: "ADMIN", id: "admin-a", branchId: null }),
+    { order: { deletedAt: null } }
+  );
+  assert.deepEqual(
+    deliveryTasksWhereForActor({ role: "ADMIN", id: "admin-a", branchId: null }, true),
     {}
   );
   assert.throws(
@@ -157,6 +229,7 @@ test("order map snapshots keep pickup and delivery separate and preserve legacy 
         latitude: "10.0080000",
         longitude: "105.7680000",
         locationNotes: "Cổng xanh",
+        confirmedAt: new Date("2026-12-06T08:00:00Z"),
       },
       {
         id: "delivery",
@@ -165,6 +238,7 @@ test("order map snapshots keep pickup and delivery separate and preserve legacy 
         latitude: "10.0100000",
         longitude: "105.7700000",
         locationNotes: null,
+        confirmedAt: new Date("2026-12-06T08:05:00Z"),
       },
     ],
     pickupAddress: null,
@@ -202,21 +276,14 @@ test("online order validation preserves selected coordinates and rejects incompl
       locationNotes: "Cổng xanh",
       source: "PIN_DRAG",
     },
-    deliveryLocation: {
-      fullAddress: "Địa chỉ giao đồ",
-      latitude: 10.01,
-      longitude: 105.77,
-      locationNotes: "",
-      source: "GPS",
-      gpsAccuracyMeters: 6.25,
-    },
+    bookingSessionId: "booking-session-001",
+    locationConfirmationToken: "location-confirmation-token-001",
     serviceIds: ["service-a"],
   });
   assert.equal(result.success, true);
   if (result.success) {
     assert.equal(result.data.pickupLocation?.latitude, 10.008);
     assert.equal(result.data.pickupLocation?.longitude, 105.768);
-    assert.equal(result.data.deliveryLocation?.latitude, 10.01);
   }
 
   assert.equal(
@@ -230,6 +297,44 @@ test("online order validation preserves selected coordinates and rejects incompl
       serviceIds: ["service-a"],
     }).success,
     false
+  );
+});
+
+test("order map markers dedupe identical coordinates and preserve distinct addresses", () => {
+  const confirmedAt = new Date("2026-12-06T08:00:00Z");
+  const pickup = {
+    id: "pickup",
+    addressType: "PICKUP" as const,
+    fullAddress: "Địa chỉ lấy đồ",
+    latitude: 10.008,
+    longitude: 105.768,
+    locationNotes: null,
+    confirmedAt,
+  };
+  const delivery = {
+    id: "delivery",
+    addressType: "DELIVERY" as const,
+    fullAddress: "Địa chỉ giao đồ",
+    latitude: 10.01,
+    longitude: 105.77,
+    locationNotes: null,
+    confirmedAt,
+  };
+
+  assert.equal(buildOrderMapMarkers([pickup, delivery]).length, 2);
+  assert.deepEqual(
+    buildOrderMapMarkers([pickup, { ...delivery, latitude: 10.008, longitude: 105.768 }]).map(
+      (marker) => marker.label
+    ),
+    ["Lấy & giao đồ"]
+  );
+  assert.equal(buildOrderMapMarkers([pickup, { ...delivery, latitude: null, longitude: null }]).length, 1);
+  assert.equal(
+    buildOrderMapMarkers([
+      { ...pickup, latitude: null, longitude: null },
+      { ...delivery, latitude: null, longitude: null },
+    ]).length,
+    0
   );
 });
 
@@ -293,6 +398,180 @@ test("processing stages omit drying for wash-only orders and map legacy progress
   assert.equal(processingStatusFromLegacyOrder("WASHING", true), "WASHING");
   assert.equal(processingStatusFromLegacyOrder("FOLDING", false), "WASHED");
   assert.equal(processingStatusFromLegacyOrder("FOLDING", true), "DRIED");
+});
+
+test("laundry progress maps legacy states to three display states without touching delivery or payment", () => {
+  assert.deepEqual(PROCESSING_DISPLAY_STAGES, ["PENDING", "WASHING", "COMPLETED"]);
+  assert.deepEqual(Object.values(PROCESSING_DISPLAY_LABELS), [
+    "Chờ xác nhận",
+    "Đang giặt",
+    "Hoàn tất xử lý",
+  ]);
+  assert.equal(toProcessingDisplayStatus("WAITING_FOR_WASH"), "PENDING");
+  assert.equal(toProcessingDisplayStatus("WASHING"), "WASHING");
+  assert.equal(toProcessingDisplayStatus("WASHED"), "WASHING");
+  assert.equal(toProcessingDisplayStatus("DRYING"), "WASHING");
+  assert.equal(toProcessingDisplayStatus("DRIED"), "WASHING");
+  assert.equal(toProcessingDisplayStatus("COMPLETED"), "COMPLETED");
+  assert.equal(toProcessingDisplayStatus(null), "PENDING");
+  // Các enum giao nhận/thanh toán không bị hiểu là tiến độ giặt sấy.
+  assert.equal(toProcessingDisplayStatus("DELIVERING"), "PENDING");
+  assert.equal(toProcessingDisplayStatus("PAID"), "PENDING");
+
+  assert.equal(toStoredProcessingStatus("PENDING"), "WAITING_FOR_WASH");
+  assert.equal(toStoredProcessingStatus("WASHING"), "WASHING");
+  assert.equal(toStoredProcessingStatus("COMPLETED"), "COMPLETED");
+  assert.equal(processingDisplayLabel("DRIED"), "Đang giặt");
+  assert.equal(processingDisplayLabel("READY"), "Chờ xác nhận");
+  assert.equal(processingDisplayLabel("COMPLETED"), "Hoàn tất xử lý");
+});
+
+test("payment calculation handles full, partial and over payment without touching history", () => {
+  const full = calculatePaymentState(7000, [{ type: "PAYMENT", amount: 7000 }]);
+  assert.deepEqual(
+    { paid: full.netPaidAmount, debt: full.debtAmount, status: full.paymentStatus },
+    { paid: 7000, debt: 0, status: "PAID" }
+  );
+
+  const partial = calculatePaymentState(7000, [{ type: "PAYMENT", amount: 3000 }]);
+  assert.deepEqual(
+    { paid: partial.netPaidAmount, debt: partial.debtAmount, status: partial.paymentStatus },
+    { paid: 3000, debt: 4000, status: "PARTIAL" }
+  );
+
+  const over = calculatePaymentState(7000, [{ type: "PAYMENT", amount: 8000 }]);
+  assert.equal(over.debtAmount, 0);
+  assert.equal(over.paymentStatus, "PAID");
+
+  const refunded = calculatePaymentState(7000, [
+    { type: "PAYMENT", amount: 7000 },
+    { type: "REFUND", amount: 2000 },
+  ]);
+  assert.deepEqual(
+    { paid: refunded.netPaidAmount, debt: refunded.debtAmount, status: refunded.paymentStatus },
+    { paid: 5000, debt: 2000, status: "PARTIALLY_REFUNDED" }
+  );
+});
+
+test("API error messages expose actionable causes instead of a generic string", () => {
+  const missingColumn = Object.assign(new Error("The column Order.deletedAt does not exist"), { code: "P2022" });
+  assert.match(apiErrorMessage(missingColumn, "Không thể ghi nhận giao dịch"), /migration/);
+  assert.match(apiErrorMessage(new Error("boom"), "Không thể ghi nhận giao dịch"), /boom/);
+  assert.equal(apiErrorMessage("x", "Fallback"), "Fallback");
+});
+
+test("schema compatibility helpers never reference columns before migration", () => {
+  assert.deepEqual(deletedAtFilter(false), {});
+  assert.deepEqual(deletedAtFilter(false, true), {});
+  assert.deepEqual(deletedAtFilter(true), { deletedAt: null });
+  assert.deepEqual(deletedAtFilter(true, true), { deletedAt: { not: null } });
+  assert.deepEqual(orderOmit(false), { deletedAt: true });
+  assert.deepEqual(customerOmit(false), { deletedAt: true });
+  assert.equal(orderOmit(true), undefined);
+  assert.equal(customerOmit(true), undefined);
+});
+
+test("customer edit validates identity fields without accepting account data", () => {
+  const parsed = editCustomerSchema.parse({
+    fullName: "  Nguyễn Văn A  ",
+    phone: "0912345678",
+    address: " Cần Thơ ",
+    notes: "Khách quen",
+    role: "ADMIN",
+    userId: "victim",
+    isActive: true,
+  });
+  assert.deepEqual(Object.keys(parsed).sort(), ["address", "fullName", "notes", "phone"]);
+  assert.equal(parsed.fullName, "Nguyễn Văn A");
+  assert.equal(editCustomerSchema.safeParse({}).success, false);
+  assert.equal(editCustomerSchema.safeParse({ fullName: "A" }).success, false);
+  assert.equal(editCustomerSchema.safeParse({ phone: "1" }).success, false);
+  assert.equal(editCustomerSchema.safeParse({ notes: "x".repeat(501) }).success, false);
+});
+
+test("expense amount rejects invalid values and keeps note optional", () => {
+  assert.equal(expenseSchema.safeParse({ amount: 150000 }).success, true);
+  assert.equal(expenseSchema.safeParse({ amount: "150000", note: "Tiền điện" }).success, true);
+  assert.deepEqual(expenseSchema.parse({ amount: "150000", note: "  Tiền điện  " }), {
+    amount: 150000,
+    note: "Tiền điện",
+  });
+  for (const amount of [0, -1, -150000, 1.5, "1.5", "", "abc", true, null, undefined, NaN, 2147483648]) {
+    assert.equal(
+      expenseSchema.safeParse({ amount }).success,
+      false,
+      `amount ${String(amount)} must be rejected`
+    );
+  }
+  assert.equal(expenseSchema.safeParse({ amount: 1, note: "x".repeat(501) }).success, false);
+});
+
+test("expense date range uses Vietnam timezone and branch scope follows the actor", () => {
+  const range = expenseDateRange("2026-12-06", "2026-12-06");
+  assert.equal(range.gte?.toISOString(), "2026-12-05T17:00:00.000Z");
+  assert.equal(range.lte?.toISOString(), "2026-12-06T16:59:59.999Z");
+  assert.deepEqual(expenseDateRange("", ""), {});
+  assert.deepEqual(expenseDateRange("not-a-date", null), {});
+
+  assert.deepEqual(expenseWhereForBranch(undefined, {}), {});
+  assert.deepEqual(expenseWhereForBranch("branch-1", {}), { branchId: "branch-1" });
+  assert.deepEqual(expenseWhereForBranch("branch-1", range), {
+    branchId: "branch-1",
+    incurredAt: range,
+  });
+});
+
+test("order edit input never accepts financial fields or invalid weights", () => {
+  const parsed = editOrderSchema.parse({
+    notes: "Ghi chú mới",
+    customerAddress: "Địa chỉ mới",
+    items: [{ id: "item-1", actualWeight: 2.5 }],
+    totalAmount: 1,
+    paidAmount: 999999,
+    paymentStatus: "PAID",
+    status: "COMPLETED",
+  });
+  assert.deepEqual(Object.keys(parsed).sort(), ["customerAddress", "items", "notes"]);
+  assert.equal(editOrderSchema.safeParse({}).success, false);
+  assert.equal(
+    editOrderSchema.safeParse({ items: [{ id: "item-1", actualWeight: -1 }] }).success,
+    false
+  );
+  assert.equal(
+    editOrderSchema.safeParse({ items: [{ id: "item-1", actualWeight: 0 }] }).success,
+    false
+  );
+  assert.equal(
+    editOrderSchema.safeParse({ notes: "x".repeat(1001) }).success,
+    false
+  );
+});
+
+test("order edit reprices from the stored snapshot, not the current price list", () => {
+  const stored = {
+    unitPrice: 50000,
+    minWeight: 1,
+    roundingRule: "CEIL_0_5",
+    surcharge: 2000,
+  };
+  const billable = calculateBillableWeight(1.2, stored.minWeight, stored.roundingRule);
+  assert.equal(billable, 1.5);
+  assert.equal(calculateItemSubtotal(billable, stored.unitPrice, stored.surcharge), 77000);
+  assert.equal(calculateBillableWeight(0.4, null, "NONE"), 0.4);
+  assert.equal(calculateBillableWeight(1.1, null, "CEIL_1"), 2);
+});
+
+test("paid orders cannot be edited into a total below the collected amount", () => {
+  assert.equal(canApplyEditedTotal(200000, 100000), true);
+  assert.equal(canApplyEditedTotal(100000, 100000), true);
+  assert.equal(canApplyEditedTotal(99999, 100000), false);
+  assert.equal(canApplyEditedTotal(-1, 0), false);
+  assert.equal(canApplyEditedTotal(NaN, 0), false);
+  assert.equal(editedDebtAmount(200000, 100000), 100000);
+  assert.equal(editedDebtAmount(100000, 100000), 0);
+  assert.equal(editedPaymentStatus(200000, 100000, false), "PARTIAL");
+  assert.equal(editedPaymentStatus(100000, 100000, false), "PAID");
+  assert.equal(editedPaymentStatus(100000, 100000, true), null);
 });
 
 test("only Admin, Manager, and Staff can update laundry processing", () => {

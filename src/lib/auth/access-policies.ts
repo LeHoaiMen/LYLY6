@@ -18,11 +18,23 @@ export function getBranchScope(user: BranchActor): string | undefined {
   return user.branchId;
 }
 
+/**
+ * Helper cũ: chỉ ràng buộc id + chi nhánh, KHÔNG lọc deletedAt.
+ * Dùng cho tra cứu chi tiết Admin (vẫn xem được đơn đã lưu trữ).
+ */
 export function orderWhereForBranch(
   orderId: string,
   branchId: string | undefined
 ): Prisma.OrderWhereInput {
   return { id: orderId, ...(branchId ? { branchId } : {}) };
+}
+
+/** Dùng cho mọi thao tác ghi trên Order: tuyệt đối không đụng đơn đã lưu trữ. */
+export function activeOrderWhereForBranch(
+  orderId: string,
+  branchId: string | undefined
+): Prisma.OrderWhereInput {
+  return { ...orderWhereForBranch(orderId, branchId), deletedAt: null };
 }
 
 export function assertOrderDetailRole(user: Pick<BranchActor, "role">): void {
@@ -32,34 +44,57 @@ export function assertOrderDetailRole(user: Pick<BranchActor, "role">): void {
 }
 
 export function deliveryTasksWhereForActor(
-  user: BranchActor & { id: string }
+  user: BranchActor & { id: string },
+  includeDeleted = false
 ): Prisma.DeliveryTaskWhereInput {
   const branchId = getBranchScope(user);
+  const activeOrder = includeDeleted ? {} : { deletedAt: null };
 
   if (user.role === "SHIPPER") {
     return {
       shipperId: user.id,
-      ...(branchId ? { order: { branchId } } : {}),
+      ...(branchId ? { order: { branchId, ...activeOrder } } : {}),
     };
   }
-  if (user.role === "ADMIN") return {};
+  if (user.role === "ADMIN") {
+    return includeDeleted ? {} : { order: activeOrder };
+  }
   if (user.role === "MANAGER" || user.role === "STAFF") {
-    return { order: { branchId } };
+    return { order: { branchId, ...activeOrder } };
   }
 
   throw new AuthError("Không có quyền xem nhiệm vụ giao nhận", 403);
 }
 
 export function customerProfilesWhereForBranch(
-  branchId: string | undefined
+  branchId: string | undefined,
+  includeDeleted = false
 ): Prisma.CustomerProfileWhereInput {
-  return branchId ? { orders: { some: { branchId } } } : {};
+  const activeOrder = includeDeleted ? {} : { deletedAt: null };
+  return {
+    ...(branchId
+      ? { orders: { some: { branchId, ...activeOrder } } }
+      : {}),
+    ...(includeDeleted ? {} : { deletedAt: null }),
+  };
+}
+
+export function customerWhereForBranch(
+  customerId: string,
+  branchId: string | undefined,
+  includeDeleted = false
+): Prisma.CustomerProfileWhereInput {
+  return { id: customerId, ...customerProfilesWhereForBranch(branchId, includeDeleted) };
 }
 
 export function ordersWhereForBranch(
-  branchId: string | undefined
+  branchId: string | undefined,
+  includeDeleted = false
 ): Prisma.OrderWhereInput {
-  return branchId ? { branchId } : {};
+  return {
+    ...(branchId ? { branchId } : {}),
+    ...(includeDeleted ? {} : { deletedAt: null }),
+  };
 }
 
 export function assertPaymentRoleAllowed(user: PaymentActor): void {

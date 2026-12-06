@@ -6,6 +6,9 @@ import {
   getBranchScope,
 } from "@/lib/auth/access-policies";
 import { z } from "zod";
+import { softDeleteReady } from "@/lib/db/soft-delete-compat";
+import { ORDER_SELECT } from "@/lib/db/record-select";
+import { apiErrorMessage } from "@/lib/db/error-message";
 
 const updateDeliverySchema = z.object({
   taskId: z.string().min(1),
@@ -14,11 +17,20 @@ const updateDeliverySchema = z.object({
   note: z.string().trim().optional(),
 });
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const user = await requireRole(["ADMIN", "MANAGER", "SHIPPER"]);
+    const ready = await softDeleteReady();
+    const archived = new URL(request.url).searchParams.get("archived") === "1";
+    if (archived && !ready) {
+      return NextResponse.json(
+        { error: "Tính năng lưu trữ chưa sẵn sàng; cần áp dụng migration deletedAt" },
+        { status: 503 }
+      );
+    }
     const tasks = await prisma.deliveryTask.findMany({
-      where: deliveryTasksWhereForActor(user),
+      // DB chưa có cột deletedAt thì không thể lọc theo trạng thái lưu trữ.
+      where: deliveryTasksWhereForActor(user, archived || !ready),
       include: {
         order: {
           select: {
@@ -83,6 +95,7 @@ export async function PATCH(request: Request) {
   try {
     const user = await requireRole(["ADMIN", "MANAGER", "SHIPPER"]);
     const branchId = getBranchScope(user);
+    const ready = await softDeleteReady();
     const body = await request.json();
     const parsed = updateDeliverySchema.safeParse(body);
 
@@ -103,12 +116,22 @@ export async function PATCH(request: Request) {
           ...(branchId ? { order: { branchId } } : {}),
         },
         include: {
-          order: { select: { id: true, status: true, branchId: true } },
+          order: {
+            select: {
+              id: true,
+              status: true,
+              branchId: true,
+              ...(ready ? { deletedAt: true } : {}),
+            },
+          },
         },
       });
 
       if (!existing) {
         throw new AuthError("Không tìm thấy nhiệm vụ giao nhận", 404);
+      }
+      if (existing.order.deletedAt) {
+        throw new AuthError("Đơn hàng đã được lưu trữ, không thể thao tác giao nhận", 409);
       }
       if (user.role === "SHIPPER" && shipperId) {
         throw new AuthError("Nhân viên giao nhận không thể tự phân công nhiệm vụ", 403);
@@ -163,6 +186,7 @@ export async function PATCH(request: Request) {
               },
             },
           },
+          select: ORDER_SELECT,
         });
       }
 
@@ -174,6 +198,10 @@ export async function PATCH(request: Request) {
     if (err instanceof AuthError) {
       return NextResponse.json({ error: err.message }, { status: err.status });
     }
-    return NextResponse.json({ error: "Không thể cập nhật giao nhận" }, { status: 500 });
+    console.error("[deliveries] update failed:", err);
+    return NextResponse.json(
+      { error: apiErrorMessage(err, "Không thể cập nhật giao nhận") },
+      { status: 500 }
+    );
   }
 }

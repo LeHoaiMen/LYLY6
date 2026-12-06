@@ -1,5 +1,23 @@
 # TASK_LOG.md – NHẬT KÝ CÔNG VIỆC DỰ ÁN LY LY 6
 
+## Release final — hoàn tất nâng cấp, migration và triển khai
+- **Trạng thái**: Migration áp dụng xong; archive/restore đã test đảo ngược; commit/push/deploy thực hiện ở cuối phiên.
+- **Migration đã apply**: `20261206000000_location_confirmation_nonce`, `20261207000000_soft_delete_customer_order`. `prisma migrate status`: database up to date.
+- **Xác minh sau migration**: 2 cột `deletedAt`, 3 index đúng thiết kế; số đơn/khách/giao dịch/giao nhận không đổi (12/9/11/6); AuditLog tăng 6 → 10 sau 4 thao tác archive/restore thử nghiệm (đã khôi phục).
+- **Luồng tận nhà**: gộp thành 1 địa chỉ, 1 lần xác nhận; backend tạo 2 `OrderAddress` từ 1 token/nonce; UI chỉ còn 1 bản đồ.
+- **Thanh toán**: sửa lỗi `P2022` do `order.update` trả full record; tách `calculatePaymentState`, AuditLog, chống trùng 5s; unit test đủ/một phần/vượt/hoàn tiền.
+- **QA**: `prisma validate`, `tsc`, `eslint`, 53/53 test, build Production đều đạt. Báo cáo trong `docs/`.
+
+## Triển khai lại nhận và giao tận nhà (chờ migration)
+- **Trạng thái**: Source/test hoàn tất; migration mới đã tạo nhưng **chưa áp dụng** trên Neon Production.
+- **Bảo mật**: Bằng chứng xác nhận do server ký (JWT/HMAC), gắn userId, bookingSessionId, loại địa chỉ, tọa độ, địa chỉ và hạn 15 phút. Client gửi vị trí thô; mọi cờ xác nhận do client gửi đều bị bỏ qua.
+- **Chống replay**: Bảng `LocationConfirmationNonce` lưu nonce hash (`@unique`), tiêu thụ bằng `updateMany` có điều kiện `consumedAt: null` và `expiresAt > now` trong cùng transaction tạo đơn. Hai địa chỉ cần hai nonce riêng.
+- **Tạo đơn**: Dùng dữ liệu địa chỉ từ token đã ký, không tin payload địa chỉ sau khi xác nhận. Sai lệch tọa độ/địa chỉ/user/session/loại địa chỉ bị từ chối.
+- **Giao diện**: `/dat-lich` bật lại lựa chọn tận nhà, xác nhận riêng PICKUP/DELIVERY kể cả khi cùng vị trí, hiển thị trạng thái chưa/đã/hết hạn và chống gửi trùng.
+- **Admin**: Chi tiết đơn hiển thị badge "Khách đã xác nhận"/"Địa chỉ lịch sử" và thời điểm xác nhận; vẫn dùng RBAC/branch scope hiện tại.
+- **Kiểm tra**: `prisma validate`, `tsc --noEmit`, `eslint src tests`, `test:security` 41/41, `build` 39 route đạt.
+- **Chờ**: Phê duyệt và áp dụng `20261206000000_location_confirmation_nonce` trước khi đưa luồng này lên Production.
+
 ## Chuẩn bị phát hành v1 (release preparation)
 - **Trạng thái**: Rà soát và chuẩn bị; không deploy, không commit, không migration.
 - **Phân quyền**: `/tai-khoan` bị giới hạn CUSTOMER ở proxy và server page; CUSTOMER đăng nhập xong về `/`; security tests bổ sung kiểm tra role/path/next (31 test đạt).

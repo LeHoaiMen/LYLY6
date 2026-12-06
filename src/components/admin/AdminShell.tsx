@@ -18,6 +18,7 @@ import {
   Menu,
   X,
   Workflow,
+  Receipt,
 } from "lucide-react";
 
 const NAV_ITEMS = [
@@ -27,6 +28,7 @@ const NAV_ITEMS = [
   { href: "/admin/customers", label: "Khách hàng", icon: Users, roles: ["ADMIN", "MANAGER", "STAFF"] },
   { href: "/admin/services", label: "Dịch vụ & Bảng giá", icon: Tags, roles: ["ADMIN", "MANAGER", "STAFF"] },
   { href: "/admin/payments", label: "Thanh toán", icon: CreditCard, roles: ["ADMIN", "MANAGER", "STAFF"] },
+  { href: "/admin/expenses", label: "Chi phí vận hành", icon: Receipt, roles: ["ADMIN", "MANAGER", "STAFF"] },
   { href: "/admin/deliveries", label: "Giao nhận", icon: Truck, roles: ["ADMIN", "MANAGER", "SHIPPER"] },
   { href: "/admin/reports", label: "Báo cáo doanh thu", icon: BarChart3, roles: ["ADMIN", "MANAGER"] },
   { href: "/admin/settings", label: "Cài đặt cửa hàng", icon: Settings, roles: ["ADMIN"] },

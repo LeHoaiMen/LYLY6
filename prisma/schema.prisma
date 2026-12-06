@@ -186,6 +186,7 @@ model User {
   shipperTasks           DeliveryTask[]           @relation("DeliveryShipper")
   assignedDeliveryTasks  DeliveryTask[]           @relation("DeliveryAssignedBy")
   deliveryTaskChanges    DeliveryTaskHistory[]
+  locationConfirmationNonces LocationConfirmationNonce[]
   notifications          Notification[]
   auditLogs              AuditLog[]
 
@@ -214,9 +215,12 @@ model CustomerProfile {
   notes     String?
   createdAt DateTime @default(now()) @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @db.Timestamptz(6)
+  deletedAt DateTime? @db.Timestamptz(6)
 
   user   User?   @relation(fields: [userId], references: [id])
   orders Order[]
+
+  @@index([deletedAt])
 }
 
 model Service {
@@ -263,6 +267,7 @@ model Order {
   confirmedAt         DateTime?     @db.Timestamptz(6)
   createdAt           DateTime      @default(now()) @db.Timestamptz(6)
   updatedAt           DateTime      @updatedAt @db.Timestamptz(6)
+  deletedAt           DateTime?     @db.Timestamptz(6)
 
   branch              Branch               @relation(fields: [branchId], references: [id])
   customer            CustomerProfile      @relation(fields: [customerId], references: [id])
@@ -276,6 +281,8 @@ model Order {
 
   @@index([branchId, status])
   @@index([customerId, createdAt])
+  @@index([branchId, deletedAt, createdAt])
+  @@index([customerId, deletedAt, createdAt])
   @@index([customerPhoneSuffix])
   @@index([orderCode])
 }
@@ -497,6 +504,29 @@ model OrderAddress {
 
   @@unique([orderId, addressType])
   @@index([orderId])
+}
+
+model LocationConfirmationNonce {
+  id                String                @id @default(cuid())
+  nonceHash         String                @unique
+  userId            String
+  bookingSessionId  String
+  addressType       DeliveryTaskType
+  latitude          Decimal               @db.Decimal(10, 7)
+  longitude         Decimal               @db.Decimal(10, 7)
+  fullAddress       String
+  locationNotes     String?
+  source            AddressLocationSource
+  gpsAccuracyMeters Decimal?              @db.Decimal(8, 2)
+  expiresAt         DateTime              @db.Timestamptz(6)
+  consumedAt        DateTime?             @db.Timestamptz(6)
+  createdAt         DateTime              @default(now()) @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId, bookingSessionId])
+  @@index([userId, bookingSessionId, addressType, consumedAt])
+  @@index([expiresAt])
 }
 
 model Notification {

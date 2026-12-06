@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -35,17 +35,26 @@ export default function AdminDeliveriesPage() {
   const [tasks, setTasks] = useState<DeliveryTaskRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [archived, setArchived] = useState(false);
+  const [error, setError] = useState("");
 
-  async function fetchTasks() {
+  const fetchTasks = useCallback(async () => {
     setLoading(true);
+    setError("");
     try {
-      const res = await fetch("/api/admin/deliveries");
+      const res = await fetch(
+        `/api/admin/deliveries${archived ? "?archived=1" : ""}`
+      );
       const data = await res.json();
       if (res.ok) setTasks(data.tasks ?? []);
+      else {
+        setTasks([]);
+        setError(data.error ?? "Không tải được danh sách giao nhận");
+      }
     } finally {
       setLoading(false);
     }
-  }
+  }, [archived]);
 
   useEffect(() => {
     let cancelled = false;
@@ -56,7 +65,7 @@ export default function AdminDeliveriesPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [fetchTasks]);
 
   async function updateStatus(taskId: string, status: string) {
     const res = await fetch("/api/admin/deliveries", {
@@ -75,6 +84,29 @@ export default function AdminDeliveriesPage() {
           Theo dõi nhiệm vụ lấy đồ và giao đồ tận nhà (không tự động đánh dấu đã thanh toán).
         </p>
       </div>
+
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Chế độ danh sách giao nhận">
+        <Button
+          size="sm"
+          variant={archived ? "outline" : "default"}
+          onClick={() => setArchived(false)}
+        >
+          Giao nhận hiện tại
+        </Button>
+        <Button
+          size="sm"
+          variant={archived ? "default" : "outline"}
+          onClick={() => setArchived(true)}
+        >
+          Lịch sử đơn đã lưu trữ
+        </Button>
+      </div>
+
+      {error && (
+        <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+          {error}
+        </p>
+      )}
 
       <div className="rounded-xl border border-slate-200 bg-white overflow-x-auto">
         <table className="w-full text-sm text-left">

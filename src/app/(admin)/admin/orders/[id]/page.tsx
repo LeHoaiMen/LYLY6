@@ -13,6 +13,9 @@ import { buildOrderLocationSnapshots } from "@/lib/maps/order-locations";
 import { OrderProcessingSection } from "@/components/admin/OrderProcessingSection";
 import { processingStatusFromLegacyOrder } from "@/lib/orders/processing";
 import { BackLink } from "@/components/ui/back-link";
+import { OrderEditSection } from "@/components/admin/OrderEditSection";
+import { OrderArchiveControl } from "@/components/admin/OrderArchiveControl";
+import { orderOmit, softDeleteReady } from "@/lib/db/soft-delete-compat";
 
 export const instant = false;
 
@@ -28,10 +31,22 @@ export default async function AdminOrderDetailPage({
     const user = await requirePermission("order:read_branch");
     assertOrderDetailRole(user);
     const branchId = getBranchScope(user);
+    const ready = await softDeleteReady();
     order = await prisma.order.findFirst({
       where: orderWhereForBranch(id, branchId),
       include: {
-        customer: true,
+        customer: {
+          select: {
+            id: true,
+            userId: true,
+            phone: true,
+            fullName: true,
+            address: true,
+            notes: true,
+            createdAt: true,
+            updatedAt: true,
+          },
+        },
         items: true,
         statusHistory: {
           include: { changedBy: { select: { fullName: true } } },
@@ -52,6 +67,7 @@ export default async function AdminOrderDetailPage({
         },
         deliveryTasks: { select: { taskType: true, address: true } },
       },
+      omit: orderOmit(ready),
     });
   } catch (error) {
     if (error instanceof AuthError) notFound();
@@ -73,9 +89,21 @@ export default async function AdminOrderDetailPage({
             Đơn hàng {order.orderCode}
           </h1>
         </div>
-        <span className="rounded-full bg-sky-50 px-3 py-1 text-sm font-medium text-sky-700 border border-sky-200">
-          {order.status}
-        </span>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {order.deletedAt && (
+            <span className="rounded-full bg-amber-50 px-3 py-1 text-sm font-medium text-amber-700 border border-amber-200">
+              Đã lưu trữ lúc {order.deletedAt.toLocaleString("vi-VN")}
+            </span>
+          )}
+          <span className="rounded-full bg-sky-50 px-3 py-1 text-sm font-medium text-sky-700 border border-sky-200">
+            {order.status}
+          </span>
+          <OrderArchiveControl
+            orderId={order.id}
+            orderCode={order.orderCode}
+            deletedAt={order.deletedAt}
+          />
+        </div>
       </div>
 
       <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-2 text-sm">
@@ -85,6 +113,30 @@ export default async function AdminOrderDetailPage({
         <p><span className="text-slate-500">Địa chỉ:</span> {order.customer.address ?? "—"}</p>
         <p><span className="text-slate-500">Ghi chú:</span> {order.notes ?? "—"}</p>
       </div>
+
+      <OrderEditSection
+        orderId={order.id}
+        disabled={Boolean(order.deletedAt)}
+        status={order.status}
+        notes={order.notes}
+        customerName={order.customer.fullName}
+        customerAddress={order.customer.address}
+        customerLocked={Boolean(order.customer.phone || order.customer.userId)}
+        deliveryFee={order.deliveryFee}
+        discount={order.discount}
+        totalAmount={order.totalAmount}
+        paidAmount={order.paidAmount}
+        items={order.items.map((item) => ({
+          id: item.id,
+          serviceName: item.serviceName,
+          unit: item.unit,
+          unitPrice: item.unitPrice,
+          minWeight: item.minWeight === null ? null : Number(item.minWeight),
+          roundingRule: item.roundingRule,
+          surcharge: item.surcharge,
+          actualWeight: item.actualWeight === null ? null : item.actualWeight.toString(),
+        }))}
+      />
 
       <OrderLocationSection
         locations={buildOrderLocationSnapshots({
@@ -97,6 +149,7 @@ export default async function AdminOrderDetailPage({
 
       <OrderProcessingSection
         orderId={order.id}
+        disabled={Boolean(order.deletedAt)}
         requiresDrying={requiresDrying}
         initialStatus={order.processing?.status ?? processingStatusFromLegacyOrder(order.status, requiresDrying)}
         initialHistory={order.processing?.history.map((item) => ({
@@ -107,6 +160,7 @@ export default async function AdminOrderDetailPage({
 
       <OrderPaymentSection
         orderId={order.id}
+        disabled={Boolean(order.deletedAt)}
         totalAmount={order.totalAmount}
         paidAmount={order.paidAmount}
         debtAmount={order.debtAmount}

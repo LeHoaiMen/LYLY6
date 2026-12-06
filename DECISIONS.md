@@ -1,5 +1,12 @@
 # DECISIONS.md – CÁC QUYẾT ĐỊNH KIẾN TRÚC & NGHIỆP VỤ
 
+## Quyết định release final
+- Migration xóa mềm là additive (`ADD COLUMN deletedAt` + 3 index), không xóa dữ liệu; rollback bằng lệnh DROP COLUMN/INDEX riêng nếu có lệnh phê duyệt (không tự thực hiện).
+- Mọi lệnh `create/update` trả về `Order`/`CustomerProfile` phải dùng `select`/`omit` rõ để không SELECT cột chưa migrate. Đây là nguyên nhân gốc của 3 lỗi thu tiền/đặt lịch/chi tiết đơn.
+- Dùng lớp `soft-delete-compat` nhận diện cột/bảng lúc runtime; khi DB đủ schema thì tự bật archive/restore mà không cần đổi code.
+- Giao nhận tận nhà: 1 địa chỉ dùng chung cho lấy và giao, 1 token/nonce, sinh 2 bản ghi `OrderAddress`; không bỏ xác nhận backend.
+- Kiểm thử archive/restore trên Production bằng bản ghi test đã khôi phục ngay; không đụng đơn QA `LL6-20261206-5848`, không tạo giao dịch tài chính giả.
+
 ## Dashboard khi bảng tiến độ chưa migrate
 - Dashboard tiếp tục dùng quan hệ `Order.processing` khi có schema tiến độ. Chỉ lỗi P2021 chỉ ra `OrderProcessing` chưa tồn tại mới kích hoạt fallback theo `Order.status` legacy; lỗi Prisma khác không bị che.
 - Prisma Client phải được generate từ schema hiện tại và tiến trình Next.js dev phải restart để bỏ bundle client cũ.
@@ -72,8 +79,8 @@
 
 ## Trạng thái release v1 (đối chiếu code)
 - `/tai-khoan` chỉ dành cho CUSTOMER; proxy và server page đều kiểm tra role. ADMIN/MANAGER/STAFF/SHIPPER bị chuyển về trang của role.
-- Giao nhận tận nhà (`PICKUP_DELIVERY`) bị **tạm khóa ở cả UI và API** vì backend chưa có xác thực vị trí bền vững. Không tạo đơn với tọa độ chưa xác minh. Khách vẫn đặt đơn `DROP_OFF` (mang đồ đến cửa hàng) bình thường.
-- Cơ chế xác nhận vị trí backend (token + nonce bền vững, tiêu thụ nguyên tử) **chưa triển khai**; chỉ có thiết kế chờ phê duyệt migration. Không dùng in-memory nonce.
+- Giao nhận tận nhà (`PICKUP_DELIVERY`) đã có source/API xác nhận vị trí an toàn (token server + nonce bền vững), nhưng **vẫn chờ migration** `20261206000000_location_confirmation_nonce` trước khi dùng trên Production. Không tạo đơn với tọa độ chưa xác minh. Khách vẫn đặt đơn `DROP_OFF` bình thường.
+- Cơ chế xác nhận vị trí backend dùng HMAC/JWT + bảng `LocationConfirmationNonce` (nonce hash unique, tiêu thụ nguyên tử trong transaction). Không dùng in-memory nonce, không tin cờ xác nhận từ frontend, không tự thêm dịch vụ trả phí. Không tự đặt bán kính phục vụ khi chưa có quy định kinh doanh.
 - Chưa có API chỉnh sửa hồ sơ hoặc đổi mật khẩu cho CUSTOMER; trang tài khoản chỉ hiển thị thông tin và liên hệ cửa hàng. Chưa có quên/đặt lại mật khẩu.
 - Các tính năng chưa triển khai: thông báo trong website, PWA, địa chỉ yêu thích, đặt lại đơn, gợi ý dịch vụ thường dùng, thu hồi session mọi thiết bị (chưa có `sessionVersion`).
 - Biến môi trường Production cần thiết: `DATABASE_URL` (bắt buộc), `AUTH_SECRET` (bắt buộc), `DIRECT_URL` (cần cho migrate/seed). `NEXT_PUBLIC_APP_URL` và `NEXT_PUBLIC_APP_NAME` hiện không được code đọc. Không cần API key bản đồ vì dùng OSM.

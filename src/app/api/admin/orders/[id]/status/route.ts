@@ -2,9 +2,13 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { requirePermission, AuthError } from "@/lib/auth/rbac";
 import {
+  activeOrderWhereForBranch,
   getBranchScope,
   orderWhereForBranch,
 } from "@/lib/auth/access-policies";
+import { softDeleteReady } from "@/lib/db/soft-delete-compat";
+import { ORDER_SELECT } from "@/lib/db/record-select";
+import { apiErrorMessage } from "@/lib/db/error-message";
 import { z } from "zod";
 
 const statusSchema = z.object({
@@ -27,6 +31,7 @@ export async function PATCH(
   try {
     const user = await requirePermission("order:update_status");
     const branchId = getBranchScope(user);
+    const ready = await softDeleteReady();
     const { id } = await context.params;
     const body = await request.json();
     const parsed = statusSchema.safeParse(body);
@@ -40,7 +45,9 @@ export async function PATCH(
 
     const updated = await prisma.$transaction(async (tx) => {
       const existing = await tx.order.findFirst({
-        where: orderWhereForBranch(id, branchId),
+        where: ready
+          ? activeOrderWhereForBranch(id, branchId)
+          : orderWhereForBranch(id, branchId),
         select: { id: true, status: true },
       });
 
@@ -62,6 +69,7 @@ export async function PATCH(
             },
           },
         },
+        select: ORDER_SELECT,
       });
     });
 
@@ -70,6 +78,10 @@ export async function PATCH(
     if (err instanceof AuthError) {
       return NextResponse.json({ error: err.message }, { status: err.status });
     }
-    return NextResponse.json({ error: "Không thể cập nhật trạng thái" }, { status: 500 });
+    console.error("[orders/status] update failed:", err);
+    return NextResponse.json(
+      { error: apiErrorMessage(err, "Không thể cập nhật trạng thái") },
+      { status: 500 }
+    );
   }
 }

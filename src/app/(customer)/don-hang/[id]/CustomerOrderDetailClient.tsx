@@ -8,6 +8,12 @@ import BottomNavigation from "@/components/customer/BottomNavigation";
 import { ShopContactLinks } from "@/components/brand/ShopContactLinks";
 import { formatVND } from "@/lib/format";
 import {
+  PROCESSING_DISPLAY_LABELS,
+  PROCESSING_DISPLAY_STAGES,
+  processingDisplayLabel,
+  toProcessingDisplayStatus,
+} from "@/lib/orders/processing";
+import {
   AlertCircle,
   ArrowLeft,
   Check,
@@ -93,15 +99,6 @@ const STATUS_LABELS: Record<string, string> = {
   CANCELLED: "Đã hủy",
 };
 
-const PROCESSING_LABELS: Record<string, string> = {
-  WAITING_FOR_WASH: "Chờ giặt",
-  WASHING: "Đang giặt",
-  WASHED: "Đã giặt",
-  DRYING: "Đang sấy",
-  DRIED: "Đã sấy",
-  COMPLETED: "Hoàn tất xử lý",
-};
-
 const PAYMENT_LABELS: Record<string, string> = {
   UNPAID: "Chưa thanh toán",
   PARTIAL: "Thanh toán một phần",
@@ -178,15 +175,7 @@ export default function CustomerOrderDetailPage({
   }, [loadOrder, reloadKey]);
 
   const history = order?.processing?.history ?? [];
-  const steps = order?.processing
-    ? [
-        "WAITING_FOR_WASH",
-        "WASHING",
-        "WASHED",
-        ...(order.processing.requiresDrying ? ["DRYING", "DRIED"] : []),
-        "COMPLETED",
-      ]
-    : [];
+  const steps = order?.processing ? PROCESSING_DISPLAY_STAGES : [];
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900">
@@ -269,8 +258,10 @@ export default function CustomerOrderDetailPage({
                   <div className="mt-3 flex flex-wrap gap-2">
                     {steps.map((step) => {
                       const reached =
-                        history.some((event) => event.toStatus === step) ||
-                        order.processing?.status === step;
+                        history.some(
+                          (event) => toProcessingDisplayStatus(event.toStatus) === step
+                        ) ||
+                        toProcessingDisplayStatus(order.processing?.status) === step;
                       return (
                         <span
                           key={step}
@@ -281,7 +272,7 @@ export default function CustomerOrderDetailPage({
                           }`}
                         >
                           {reached && <Check className="mr-1 inline h-3 w-3" />}
-                          {PROCESSING_LABELS[step] ?? step}
+                          {PROCESSING_DISPLAY_LABELS[step]}
                         </span>
                       );
                     })}
@@ -289,7 +280,9 @@ export default function CustomerOrderDetailPage({
                   <p className="mt-3 text-sm">
                     <span className="text-slate-500">Hiện tại:</span>{" "}
                     <strong>
-                      {PROCESSING_LABELS[order.processing.status] ?? "Đang cập nhật"}
+                      {PROCESSING_DISPLAY_LABELS[
+                        toProcessingDisplayStatus(order.processing.status)
+                      ]}
                     </strong>
                     {!order.processing.requiresDrying && " · Đơn không cần sấy"}
                   </p>
@@ -302,7 +295,7 @@ export default function CustomerOrderDetailPage({
                         <li key={event.id} className="relative">
                           <span className="absolute -left-[22px] top-1 h-3 w-3 rounded-full border-2 border-white bg-[#2563EB]" />
                           <p className="text-sm font-medium">
-                            {PROCESSING_LABELS[event.toStatus] ?? "Đang cập nhật"}
+                            {processingDisplayLabel(event.toStatus)}
                           </p>
                           <p className="text-xs text-slate-500">
                             {formatDateTime(event.createdAt)}

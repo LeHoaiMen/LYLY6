@@ -27,7 +27,7 @@ Trạng thái: **chuẩn bị release, CHƯA deploy**. Tài liệu lập bằng 
 | Hạng mục | Trạng thái | Ghi chú |
 |-----------|-----------|---------|
 | Xác nhận vị trí backend | **Chưa triển khai** | Thiết kế token + nonce bền vững đã báo cáo, chờ phê duyệt migration. Không tin boolean/địa chỉ từ frontend. |
-| Nhận và giao tận nhà `PICKUP_DELIVERY` | **Tạm khóa UI + API** | API trả lỗi tiếng Việt; UI nút bị disabled. Không bật lại khi chưa có backend xác thực. |
+| Nhận và giao tận nhà `PICKUP_DELIVERY` | **Chờ migration** | Code/API xác nhận vị trí đã sẵn sàng; cần áp dụng `20261206000000_location_confirmation_nonce` trước khi dùng Production. |
 | Chỉnh sửa hồ sơ khách hàng | **Chưa có API** | Trang tài khoản chỉ hiển thị thông tin; dùng liên hệ cửa hàng nếu cần đổi. |
 | Đổi mật khẩu khách hàng | **Chưa có API** | Chỉ có đổi mật khẩu bắt buộc cho tài khoản Admin/Staff. |
 | Quên/đặt lại mật khẩu | **Chưa có route/API/UI** | Model `PasswordResetToken` có trong schema nhưng chưa dùng. |
@@ -99,7 +99,7 @@ Cách kiểm tra an toàn: Vercel Dashboard → Project `lyly-6` → Settings �
 
 ## 7. Chức năng đang tạm khóa
 
-- Nhận và giao tận nhà (`PICKUP_DELIVERY`) — chỉ bật lại sau khi có migration nonce + backend xác thực vị trí được phê duyệt.
+- Nhận và giao tận nhà (`PICKUP_DELIVERY`) — chỉ dùng Production sau khi migration nonce được phê duyệt và áp dụng; backend xác thực vị trí đã có trong source.
 - Chỉnh sửa hồ sơ, đổi mật khẩu, quên mật khẩu khách hàng.
 - Thông báo trong website, PWA, địa chỉ yêu thích, đặt lại đơn, gợi ý dịch vụ thường dùng.
 - Thu hồi session mọi thiết bị (`sessionVersion`).

@@ -59,6 +59,17 @@ function hasCoordinates(address: SelectedAddressValue) {
   return address.latitude !== null && address.longitude !== null;
 }
 
+function isExpired(expiresAt: string | null) {
+  if (!expiresAt) return true;
+  return Date.now() >= new Date(expiresAt).getTime();
+}
+
+function confirmationLabel(token: string | null, expiresAt: string | null) {
+  if (!token) return "Chưa xác nhận";
+  if (isExpired(expiresAt)) return "Xác nhận hết hạn";
+  return "Đã xác nhận";
+}
+
 export default function BookingPage() {
   const router = useRouter();
   const submitLock = useRef(false);
@@ -68,15 +79,26 @@ export default function BookingPage() {
   const [deliveryType, setDeliveryType] = useState<"DROP_OFF" | "PICKUP_DELIVERY">(
     "DROP_OFF"
   );
+  const [bookingSessionId, setBookingSessionId] = useState("");
   const [pickupAddr, setPickupAddr] = useState<SelectedAddressValue>(EMPTY_ADDRESS);
-  const [sameAsPickup, setSameAsPickup] = useState(true);
-  const [deliveryAddr, setDeliveryAddr] = useState<SelectedAddressValue>(EMPTY_ADDRESS);
-  const [confirmedPickup, setConfirmedPickup] = useState(false);
-  const [confirmedDelivery, setConfirmedDelivery] = useState(false);
+  const [pickupToken, setPickupToken] = useState<string | null>(null);
+  const [pickupExpiresAt, setPickupExpiresAt] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
   const [notes, setNotes] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      await Promise.resolve();
+      if (!cancelled) setBookingSessionId(crypto.randomUUID());
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     fetch("/api/auth/me")
@@ -113,30 +135,60 @@ export default function BookingPage() {
     );
   }
 
+  function clearPickupConfirmation() {
+    setPickupToken(null);
+    setPickupExpiresAt(null);
+  }
+
   function changeDeliveryType(type: "DROP_OFF" | "PICKUP_DELIVERY") {
     setDeliveryType(type);
-    setConfirmedPickup(false);
-    setConfirmedDelivery(false);
+    clearPickupConfirmation();
     setError(null);
   }
 
   function handlePickupChange(val: SelectedAddressValue) {
     setPickupAddr(val);
-    setConfirmedPickup(false);
-    if (sameAsPickup) {
-      setDeliveryAddr(val);
-      setConfirmedDelivery(false);
+    clearPickupConfirmation();
+  }
+
+  async function requestConfirmation(address: SelectedAddressValue) {
+    setError(null);
+    if (!bookingSessionId) {
+      setError("Đang chuẩn bị phiên đặt lịch. Vui lòng thử lại.");
+      return;
     }
-  }
-
-  function handleDeliveryChange(val: SelectedAddressValue) {
-    setDeliveryAddr(val);
-    setConfirmedDelivery(false);
-  }
-
-  function confirmPickup() {
-    setConfirmedPickup(true);
-    if (sameAsPickup) setConfirmedDelivery(true);
+    if (!address.fullAddress.trim() || !hasCoordinates(address)) {
+      setError("Vui lòng nhập địa chỉ và chạm bản đồ để ghim vị trí.");
+      return;
+    }
+    setConfirming(true);
+    try {
+      const response = await fetch("/api/customer/locations/confirm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          bookingSessionId,
+          addressType: "PICKUP",
+          fullAddress: address.fullAddress,
+          latitude: address.latitude,
+          longitude: address.longitude,
+          locationNotes: address.locationNotes || undefined,
+          source: address.source,
+          gpsAccuracyMeters: address.gpsAccuracyMeters ?? undefined,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        setError(data.error ?? "Không xác nhận được vị trí. Vui lòng thử lại.");
+        return;
+      }
+      setPickupToken(data.token);
+      setPickupExpiresAt(data.expiresAt);
+    } catch {
+      setError("Không thể kết nối máy chủ. Vui lòng thử lại.");
+    } finally {
+      setConfirming(false);
+    }
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -152,42 +204,23 @@ export default function BookingPage() {
 
     if (deliveryType === "PICKUP_DELIVERY") {
       if (!pickupAddr.fullAddress.trim()) {
-        setError("Vui lòng nhập hoặc chọn địa chỉ lấy đồ.");
+        setError("Vui lòng nhập hoặc chọn địa chỉ lấy và giao đồ.");
         return;
       }
       if (!hasCoordinates(pickupAddr)) {
-        setError("Vui lòng chạm bản đồ để ghim đúng vị trí lấy đồ.");
+        setError("Vui lòng chạm bản đồ để ghim đúng vị trí lấy và giao đồ.");
         return;
       }
-      if (!confirmedPickup) {
-        setError("Vui lòng bấm Xác nhận vị trí lấy đồ trên bản đồ.");
+      if (!pickupToken || isExpired(pickupExpiresAt)) {
+        setError("Vui lòng bấm Xác nhận vị trí lấy và giao đồ.");
         return;
-      }
-      if (!sameAsPickup) {
-        if (!deliveryAddr.fullAddress.trim()) {
-          setError("Vui lòng nhập hoặc chọn địa chỉ giao đồ.");
-          return;
-        }
-        if (!hasCoordinates(deliveryAddr)) {
-          setError("Vui lòng chạm bản đồ để ghim đúng vị trí giao đồ.");
-          return;
-        }
-        if (!confirmedDelivery) {
-          setError("Vui lòng bấm Xác nhận vị trí giao đồ trên bản đồ.");
-          return;
-        }
       }
     }
 
     const formattedNotes = [
       notes.trim(),
       deliveryType === "PICKUP_DELIVERY" && pickupAddr.locationNotes
-        ? `Ghi chú lấy hàng: ${pickupAddr.locationNotes}`
-        : "",
-      deliveryType === "PICKUP_DELIVERY" && !sameAsPickup && deliveryAddr.fullAddress
-        ? `Địa chỉ giao riêng: ${deliveryAddr.fullAddress}${
-            deliveryAddr.locationNotes ? ` (${deliveryAddr.locationNotes})` : ""
-          }`
+        ? `Ghi chú địa chỉ: ${pickupAddr.locationNotes}`
         : "",
     ]
       .filter(Boolean)
@@ -214,19 +247,10 @@ export default function BookingPage() {
                   gpsAccuracyMeters: pickupAddr.gpsAccuracyMeters ?? null,
                 }
               : undefined,
-          deliveryLocation:
-            deliveryType === "PICKUP_DELIVERY"
-              ? {
-                  fullAddress: deliveryAddr.fullAddress,
-                  latitude: deliveryAddr.latitude,
-                  longitude: deliveryAddr.longitude,
-                  locationNotes: deliveryAddr.locationNotes,
-                  source: deliveryAddr.source,
-                  gpsAccuracyMeters: deliveryAddr.gpsAccuracyMeters ?? null,
-                }
-              : undefined,
           notes: formattedNotes || undefined,
           serviceIds: selectedServiceIds,
+          bookingSessionId: bookingSessionId || undefined,
+          locationConfirmationToken: pickupToken || undefined,
         }),
       });
 
@@ -395,17 +419,18 @@ export default function BookingPage() {
               </button>
               <button
                 type="button"
-                disabled
+                onClick={() => changeDeliveryType("PICKUP_DELIVERY")}
                 aria-pressed={deliveryType === "PICKUP_DELIVERY"}
-                title="Tính năng này tạm thời không khả dụng"
-                className="min-h-[64px] cursor-not-allowed rounded-xl border border-slate-200 bg-slate-100 p-4 text-left opacity-70"
+                className={`min-h-[64px] rounded-xl border p-4 text-left transition-colors ${
+                  deliveryType === "PICKUP_DELIVERY"
+                    ? "border-[#2563EB] bg-blue-50 ring-1 ring-[#2563EB]"
+                    : "border-slate-200 bg-white hover:border-slate-300"
+                }`}
               >
-                <Truck className="mb-2 h-5 w-5 text-slate-400" />
-                <div className="font-semibold text-slate-500">
-                  Nhận và giao tận nhà
-                </div>
-                <p className="mt-1 text-xs text-slate-500">
-                  Tạm thời chưa hỗ trợ. Vui lòng mang đồ đến cửa hàng hoặc liên hệ cửa hàng.
+                <Truck className="mb-2 h-5 w-5 text-[#2563EB]" />
+                <div className="font-semibold">Nhận và giao đồ tận nhà</div>
+                <p className="mt-1 text-xs text-slate-600">
+                  Chỉ cần xác nhận một vị trí dùng cho cả lấy và giao đồ.
                 </p>
               </button>
             </div>
@@ -416,26 +441,22 @@ export default function BookingPage() {
             <section className="space-y-5">
               <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
                 <OsmMapPicker
-                  title="Vị trí lấy đồ"
+                  title="Vị trí lấy và giao đồ"
                   value={pickupAddr}
                   onChange={handlePickupChange}
                 />
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
                   <p className="text-xs text-slate-600">
-                    {confirmedPickup
-                      ? "Đã xác nhận vị trí lấy đồ."
-                      : "Chạm bản đồ để ghim, sau đó bấm Xác nhận vị trí."}
+                    {confirmationLabel(pickupToken, pickupExpiresAt)} ·{" "}
+                    {pickupAddr.fullAddress || "Chưa có địa chỉ"}
                   </p>
-                  <div className="flex gap-2">
-                    {confirmedPickup && (
+                  <div className="flex flex-wrap gap-2">
+                    {pickupToken && (
                       <Button
                         type="button"
                         size="sm"
                         variant="outline"
-                        onClick={() => {
-                          setConfirmedPickup(false);
-                          setConfirmedDelivery(false);
-                        }}
+                        onClick={clearPickupConfirmation}
                       >
                         Chọn lại vị trí
                       </Button>
@@ -443,87 +464,24 @@ export default function BookingPage() {
                     <Button
                       type="button"
                       size="sm"
-                      disabled={!hasCoordinates(pickupAddr)}
-                      onClick={confirmPickup}
+                      disabled={!hasCoordinates(pickupAddr) || confirming}
+                      onClick={() => requestConfirmation(pickupAddr)}
                       className="min-h-[44px] bg-[#2563EB] text-white"
                     >
-                      {confirmedPickup ? (
-                        <>
-                          <Check className="mr-1 h-4 w-4" /> Đã xác nhận
-                        </>
-                      ) : (
-                        <>
-                          <MapPin className="mr-1 h-4 w-4" /> Xác nhận vị trí
-                        </>
-                      )}
+                      <MapPin className="mr-1 h-4 w-4" />
+                      {confirming
+                        ? "Đang xác nhận..."
+                        : pickupToken && !isExpired(pickupExpiresAt)
+                        ? "Xác nhận lại"
+                        : "Xác nhận vị trí"}
                     </Button>
                   </div>
                 </div>
               </div>
 
-              <label className="flex min-h-[48px] items-center gap-3 rounded-xl border border-slate-200 bg-white p-3">
-                <input
-                  type="checkbox"
-                  checked={sameAsPickup}
-                  onChange={(e) => {
-                    const checked = e.target.checked;
-                    setSameAsPickup(checked);
-                    if (checked) setDeliveryAddr(pickupAddr);
-                    setConfirmedDelivery(false);
-                    if (checked) setConfirmedPickup(false);
-                  }}
-                  className="h-4 w-4 accent-[#2563EB]"
-                />
-                <span className="text-sm font-medium">
-                  Giao đồ cùng vị trí lấy đồ
-                </span>
-              </label>
-
-              {!sameAsPickup && (
-                <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
-                  <OsmMapPicker
-                    title="Vị trí giao đồ"
-                    value={deliveryAddr}
-                    onChange={handleDeliveryChange}
-                  />
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
-                    <p className="text-xs text-slate-600">
-                      {confirmedDelivery
-                        ? "Đã xác nhận vị trí giao đồ."
-                        : "Chạm bản đồ để ghim, sau đó bấm Xác nhận vị trí."}
-                    </p>
-                    <div className="flex gap-2">
-                      {confirmedDelivery && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() => setConfirmedDelivery(false)}
-                        >
-                          Chọn lại vị trí
-                        </Button>
-                      )}
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={!hasCoordinates(deliveryAddr)}
-                        onClick={() => setConfirmedDelivery(true)}
-                        className="min-h-[44px] bg-[#2563EB] text-white"
-                      >
-                        {confirmedDelivery ? (
-                          <>
-                            <Check className="mr-1 h-4 w-4" /> Đã xác nhận
-                          </>
-                        ) : (
-                          <>
-                            <MapPin className="mr-1 h-4 w-4" /> Xác nhận vị trí
-                          </>
-                        )}
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              )}
+              <p className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
+                Địa chỉ giao đồ mặc định giống địa chỉ lấy đồ, nên chỉ cần xác nhận một lần.
+              </p>
             </section>
           )}
 
@@ -561,18 +519,9 @@ export default function BookingPage() {
               {deliveryType === "PICKUP_DELIVERY" && (
                 <>
                   <p>
-                    <span className="text-slate-600">Lấy đồ:</span>{" "}
-                    {confirmedPickup ? pickupAddr.fullAddress || "Đã ghim" : "Chưa xác nhận"}
-                  </p>
-                  <p>
-                    <span className="text-slate-600">Giao đồ:</span>{" "}
-                    {sameAsPickup
-                      ? confirmedDelivery
-                        ? "Cùng vị trí lấy đồ"
-                        : "Chưa xác nhận"
-                      : confirmedDelivery
-                      ? deliveryAddr.fullAddress || "Đã ghim"
-                      : "Chưa xác nhận"}
+                    <span className="text-slate-600">Lấy & giao đồ:</span>{" "}
+                    {confirmationLabel(pickupToken, pickupExpiresAt)} ·{" "}
+                    {pickupAddr.fullAddress || "Chưa có địa chỉ"}
                   </p>
                 </>
               )}
@@ -593,7 +542,7 @@ export default function BookingPage() {
               submitting ||
               selectedServiceIds.length === 0 ||
               (deliveryType === "PICKUP_DELIVERY" &&
-                (!confirmedPickup || (!sameAsPickup && !confirmedDelivery)))
+                (!pickupToken || isExpired(pickupExpiresAt)))
             }
             className="min-h-[52px] w-full bg-[#2563EB] text-base text-white hover:bg-blue-700 disabled:opacity-60"
           >

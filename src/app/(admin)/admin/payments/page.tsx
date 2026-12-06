@@ -17,6 +17,7 @@ interface PaymentRow {
   order: {
     id: string;
     orderCode: string;
+    deletedAt: string | null;
     customerPhoneSuffix: string | null;
     customer: { fullName: string; phone: string | null };
   };
@@ -73,17 +74,11 @@ export default function AdminPaymentsPage() {
         </p>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2">
         <div className="rounded-xl border border-slate-200 bg-white p-4">
           <div className="text-xs text-slate-500">Tổng thu trong kỳ</div>
           <div className="text-xl font-bold text-emerald-700 mt-1">
             {formatVND(summary.totalIn)}
-          </div>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="text-xs text-slate-500">Tổng hoàn lại</div>
-          <div className="text-xl font-bold text-red-600 mt-1">
-            {formatVND(summary.totalRefund)}
           </div>
         </div>
         <div className="rounded-xl border border-slate-200 bg-white p-4">
@@ -99,7 +94,7 @@ export default function AdminPaymentsPage() {
           e.preventDefault();
           fetchPayments();
         }}
-        className="grid gap-3 sm:grid-cols-5"
+        className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5"
       >
         <div className="relative sm:col-span-2">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
@@ -126,14 +121,14 @@ export default function AdminPaymentsPage() {
           onChange={(e) => setFromDate(e.target.value)}
           className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
         />
-        <div className="flex gap-2">
+        <div className="flex min-w-0 gap-2">
           <input
             type="date"
             value={toDate}
             onChange={(e) => setToDate(e.target.value)}
-            className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+            className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
           />
-          <Button type="submit" variant="outline">
+          <Button type="submit" variant="outline" className="shrink-0">
             Lọc
           </Button>
         </div>
@@ -180,6 +175,11 @@ export default function AdminPaymentsPage() {
                     >
                       {tx.order.orderCode}
                     </Link>
+                    {tx.order.deletedAt && (
+                      <span className="ml-2 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">
+                        Đã lưu trữ
+                      </span>
+                    )}
                   </td>
                   <td className="px-4 py-3">
                     <div className="font-medium text-slate-900">

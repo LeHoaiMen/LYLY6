@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { formatVND } from "@/lib/format";
 import { Plus, Search, Eye, Trash2, AlertCircle } from "lucide-react";
+import { ArchiveButton } from "@/components/admin/ArchiveButton";
 
 interface ServiceOption {
   id: string;
@@ -37,6 +38,7 @@ interface OrderRow {
   customerPhoneSuffix: string | null;
   processing: { status: string; requiresDrying: boolean; updatedAt: string } | null;
   items: OrderItemRow[];
+  deletedAt: string | null;
 }
 
 export default function AdminOrdersPage() {
@@ -48,6 +50,8 @@ export default function AdminOrdersPage() {
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("ALL");
   const [date, setDate] = useState("");
+  const [archived, setArchived] = useState(false);
+  const [notice, setNotice] = useState("");
 
   // Form tạo đơn tại quầy
   const [showCreate, setShowCreate] = useState(false);
@@ -65,16 +69,20 @@ export default function AdminOrdersPage() {
       if (q) params.set("q", q);
       if (status !== "ALL") params.set("status", status);
       if (date) params.set("date", date);
+      if (archived) params.set("archived", "1");
 
       const res = await fetch(`/api/admin/orders?${params.toString()}`);
       const data = await res.json();
       if (res.ok) {
         setOrders(data.orders ?? []);
+      } else {
+        setOrders([]);
+        setNotice(data.error ?? "Không tải được danh sách đơn hàng");
       }
     } finally {
       setLoading(false);
     }
-  }, [q, status, date]);
+  }, [q, status, date, archived]);
 
   useEffect(() => {
     let cancelled = false;
@@ -183,6 +191,29 @@ export default function AdminOrdersPage() {
         >
           <Plus className="h-4 w-4 mr-2" />
           Tạo đơn tại quầy
+        </Button>
+      </div>
+
+      {notice && (
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
+          {notice}
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Chế độ danh sách đơn">
+        <Button
+          size="sm"
+          variant={archived ? "outline" : "default"}
+          onClick={() => { setArchived(false); setNotice(""); }}
+        >
+          Đơn đang hoạt động
+        </Button>
+        <Button
+          size="sm"
+          variant={archived ? "default" : "outline"}
+          onClick={() => { setArchived(true); setNotice(""); }}
+        >
+          Đơn đã lưu trữ
         </Button>
       </div>
 
@@ -439,17 +470,32 @@ export default function AdminOrdersPage() {
                       <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
                         {o.status}
                       </span>
+                      {o.deletedAt && (
+                        <span className="ml-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700">
+                          Đã lưu trữ
+                        </span>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-slate-600">
                       {new Date(o.createdAt).toLocaleDateString("vi-VN")}
                     </td>
                     <td className="px-4 py-3 text-right">
-                      <Link href={`/admin/orders/${o.id}`} onClick={(e) => e.stopPropagation()}>
-                        <Button size="sm" variant="ghost">
-                          <Eye className="h-4 w-4 mr-1" />
-                          Xem
-                        </Button>
-                      </Link>
+                      <div className="flex items-center justify-end gap-1">
+                        <Link href={`/admin/orders/${o.id}`} onClick={(e) => e.stopPropagation()}>
+                          <Button size="sm" variant="ghost">
+                            <Eye className="h-4 w-4 mr-1" />
+                            Xem
+                          </Button>
+                        </Link>
+                        <ArchiveButton
+                          kind="orders"
+                          id={o.id}
+                          label={`đơn ${o.orderCode}`}
+                          archived={Boolean(o.deletedAt)}
+                          onDone={fetchOrders}
+                          onSuccess={setNotice}
+                        />
+                      </div>
                     </td>
                   </tr>
                 );

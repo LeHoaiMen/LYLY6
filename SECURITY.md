@@ -30,7 +30,7 @@
 - `/tai-khoan` nằm trong `isCustomerOnlyPath`; CUSTOMER được phép, mọi role nhân viên/quản trị bị proxy và server page từ chối. Người chưa đăng nhập bị chuyển tới `/dang-nhap?next=%2Ftai-khoan`.
 - Session: cookie `lyly6_session` HttpOnly, Secure trên production, SameSite=Lax, Path=/. Mặc định 7 ngày cho role quản trị/nhân viên; CUSTOMER chọn "Ghi nhớ đăng nhập" → 30 ngày; CUSTOMER không chọn → session cookie hết khi đóng trình duyệt. Chưa có `sessionVersion` nên **chưa thu hồi được session trên mọi thiết bị** khi đổi mật khẩu; không tuyên bố tính năng này.
 - API tạo đơn khách hàng lấy `customerProfileId` và `userId` từ session, không tin dữ liệu phân quyền do frontend gửi. API chi tiết đơn lọc theo `{ id, customerId }`.
-- Giao nhận tận nhà bị tạm khóa ở UI và API do chưa có xác thực vị trí phía server. Đây là biện pháp bảo vệ tạm thời; không dùng boolean từ frontend làm bằng chứng xác nhận vị trí.
+- Giao nhận tận nhà có luồng xác nhận phía server: token ký bằng `AUTH_SECRET`, gắn user/session/type/tọa độ/địa chỉ/hạn 15 phút; nonce hash lưu bền vững và tiêu thụ nguyên tử trong transaction tạo đơn. Không dùng boolean từ frontend làm bằng chứng. Cần áp dụng migration nonce trước khi dùng trên Production.
 - Chưa có API chỉnh sửa hồ sơ, đổi mật khẩu hoặc quên mật khẩu cho CUSTOMER; `PasswordResetToken` chỉ tồn tại trong schema.
 - Không có secret/connection string/API key thật trong source đã rà soát; `.env*` nằm trong `.gitignore` (ngoại lệ `.env.example`). Các dòng `console.log` chỉ nằm trong script seed, không in secret.
 - Migration nonce cho xác nhận vị trí đang ở dạng thiết kế, chưa tạo/chạy; cần phê duyệt riêng trước khi bật lại giao nhận tận nhà.

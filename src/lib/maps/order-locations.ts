@@ -1,4 +1,47 @@
+import { normalizeCoordinates } from "./location";
+
 export type LocationAddressType = "PICKUP" | "DELIVERY";
+
+export interface OrderMapMarker {
+  key: string;
+  latitude: number;
+  longitude: number;
+  label: string;
+  color: string;
+}
+
+export function coordinatesKey(latitude: number, longitude: number): string {
+  return `${latitude.toFixed(7)},${longitude.toFixed(7)}`;
+}
+
+/** Gộp các địa chỉ thành danh sách ghim; trùng tọa độ thì chỉ giữ một ghim. */
+export function buildOrderMapMarkers(
+  locations: OrderLocationSnapshot[]
+): OrderMapMarker[] {
+  const markers = new Map<string, OrderMapMarker>();
+
+  for (const location of locations) {
+    const coordinates = normalizeCoordinates(location.latitude, location.longitude);
+    if (!coordinates) continue;
+
+    const key = coordinatesKey(coordinates.latitude, coordinates.longitude);
+    const existing = markers.get(key);
+    const isPickup = location.addressType === "PICKUP";
+    const label = isPickup ? "Lấy đồ" : "Giao đồ";
+    const color = isPickup ? "#2563EB" : "#F59E0B";
+
+    if (!existing) {
+      markers.set(key, { key, ...coordinates, label, color });
+      continue;
+    }
+    if (existing.label !== label) {
+      existing.label = "Lấy & giao đồ";
+      existing.color = "#2563EB";
+    }
+  }
+
+  return Array.from(markers.values());
+}
 
 export interface OrderLocationSnapshot {
   id: string;
@@ -7,6 +50,7 @@ export interface OrderLocationSnapshot {
   latitude: number | null;
   longitude: number | null;
   locationNotes: string | null;
+  confirmedAt: Date | null;
 }
 
 interface StoredOrderAddress {
@@ -16,6 +60,7 @@ interface StoredOrderAddress {
   latitude: unknown;
   longitude: unknown;
   locationNotes: string | null;
+  confirmedAt: Date | null;
 }
 
 interface StoredDeliveryAddress {
@@ -36,6 +81,7 @@ export function buildOrderLocationSnapshots(input: {
     latitude: address.latitude === null ? null : Number(address.latitude),
     longitude: address.longitude === null ? null : Number(address.longitude),
     locationNotes: address.locationNotes,
+    confirmedAt: address.confirmedAt,
   }));
   const existingTypes = new Set(locations.map((location) => location.addressType));
 
@@ -47,6 +93,7 @@ export function buildOrderLocationSnapshots(input: {
       latitude: null,
       longitude: null,
       locationNotes: null,
+      confirmedAt: null,
     });
     existingTypes.add("PICKUP");
   }
@@ -64,6 +111,7 @@ export function buildOrderLocationSnapshots(input: {
       latitude: null,
       longitude: null,
       locationNotes: null,
+      confirmedAt: null,
     });
     existingTypes.add("DELIVERY");
   }
@@ -77,6 +125,7 @@ export function buildOrderLocationSnapshots(input: {
       latitude: null,
       longitude: null,
       locationNotes: null,
+      confirmedAt: null,
     });
     existingTypes.add(task.taskType);
   }

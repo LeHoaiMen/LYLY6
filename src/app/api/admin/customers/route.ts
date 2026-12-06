@@ -4,9 +4,13 @@ import { requireRole, AuthError } from "@/lib/auth/rbac";
 import {
   customerProfilesWhereForBranch,
   getBranchScope,
-  ordersWhereForBranch,
 } from "@/lib/auth/access-policies";
 import { customerSchema } from "@/lib/validations/business";
+import {
+  customerOmit,
+  deletedAtFilter,
+  softDeleteReady,
+} from "@/lib/db/soft-delete-compat";
 
 function getCustomerSourceLabel(
   onlineCount: number,
@@ -28,10 +32,25 @@ export async function GET(request: Request) {
   try {
     const user = await requireRole(["ADMIN", "MANAGER", "STAFF"]);
     const branchId = getBranchScope(user);
+    const ready = await softDeleteReady();
     const { searchParams } = new URL(request.url);
     const q = searchParams.get("q")?.trim();
     const sourceFilter = searchParams.get("source")?.trim();
-    const branchOrderWhere = ordersWhereForBranch(branchId);
+    const archived = searchParams.get("archived") === "1";
+    if (archived && !ready) {
+      return NextResponse.json(
+        { error: "Tính năng lưu trữ chưa sẵn sàng; cần áp dụng migration deletedAt" },
+        { status: 503 }
+      );
+    }
+    const branchOrderWhere = ready
+      ? {
+          ...(branchId ? { branchId } : {}),
+          ...deletedAtFilter(ready, archived),
+        }
+      : branchId
+        ? { branchId }
+        : {};
 
     const page = Math.max(1, parseInt(searchParams.get("page") ?? "1", 10));
     const pageSize = Math.min(
@@ -112,9 +131,18 @@ export async function GET(request: Request) {
         .map(([id]) => id);
     }
 
-    const where: Record<string, unknown> = {
-      ...customerProfilesWhereForBranch(branchId),
-    };
+    const where: Record<string, unknown> = !ready
+      ? branchId
+        ? { orders: { some: { branchId } } }
+        : {}
+      : archived
+        ? {
+            ...(branchId ? { orders: { some: { branchId } } } : {}),
+            deletedAt: { not: null },
+          }
+        : {
+            ...customerProfilesWhereForBranch(branchId),
+          };
 
     if (q) {
       (where as Record<string, unknown>).OR = [
@@ -155,6 +183,7 @@ export async function GET(request: Request) {
         orderBy: { createdAt: "desc" },
         skip,
         take: pageSize,
+        omit: customerOmit(ready),
       }),
       prisma.customerProfile.count({ where }),
     ]);
@@ -185,6 +214,7 @@ export async function GET(request: Request) {
         accountActive: c.user?.isActive ?? false,
         accountRole: c.user?.role.code ?? null,
         createdAt: c.createdAt,
+        deletedAt: c.deletedAt,
         orders: c.orders,
       };
     });

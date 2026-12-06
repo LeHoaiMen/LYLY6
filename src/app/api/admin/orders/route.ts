@@ -4,6 +4,13 @@ import { requirePermission, AuthError } from "@/lib/auth/rbac";
 import { createWalkInOrderSchema } from "@/lib/validations/business";
 import { calculateBillableWeight, calculateItemSubtotal } from "@/lib/pricing";
 import { removeVietnameseDiacritics } from "@/lib/text";
+import { CUSTOMER_SELECT } from "@/lib/db/record-select";
+import { apiErrorMessage } from "@/lib/db/error-message";
+import {
+  deletedAtFilter,
+  orderOmit,
+  softDeleteReady,
+} from "@/lib/db/soft-delete-compat";
 
 function generateOrderCode(): string {
   const now = new Date();
@@ -17,10 +24,18 @@ function generateOrderCode(): string {
 export async function GET(request: Request) {
   try {
     const user = await requirePermission("order:read_branch");
+    const ready = await softDeleteReady();
     const { searchParams } = new URL(request.url);
     const status = searchParams.get("status");
     const q = searchParams.get("q")?.trim();
     const date = searchParams.get("date"); // YYYY-MM-DD
+    const archived = searchParams.get("archived") === "1";
+    if (archived && !ready) {
+      return NextResponse.json(
+        { error: "Tính năng lưu trữ chưa sẵn sàng; cần áp dụng migration deletedAt" },
+        { status: 503 }
+      );
+    }
 
     let dateFilter: { gte?: Date; lte?: Date } | undefined;
     if (date) {
@@ -48,6 +63,7 @@ export async function GET(request: Request) {
     const orders = await prisma.order.findMany({
       where: {
         ...(user.branchId ? { branchId: user.branchId } : {}),
+        ...deletedAtFilter(ready, archived),
         ...(status && status !== "ALL" ? { status: status as never } : {}),
         ...(dateFilter ? { createdAt: dateFilter } : {}),
         ...(q
@@ -69,6 +85,7 @@ export async function GET(request: Request) {
       },
       orderBy: { createdAt: "desc" },
       take: 50,
+      omit: orderOmit(ready),
     });
 
     return NextResponse.json({ orders });
@@ -124,6 +141,7 @@ export async function POST(request: Request) {
           fullName: parsed.data.customerName,
           address: parsed.data.customerAddress,
         },
+        select: CUSTOMER_SELECT,
       });
 
       let subtotal = 0;
@@ -195,7 +213,22 @@ export async function POST(request: Request) {
             },
           },
         },
-        include: { items: true, customer: true },
+        omit: { deletedAt: true },
+        include: {
+          items: true,
+          customer: {
+            select: {
+              id: true,
+              userId: true,
+              phone: true,
+              fullName: true,
+              address: true,
+              notes: true,
+              createdAt: true,
+              updatedAt: true,
+            },
+          },
+        },
       });
     });
 
@@ -204,6 +237,10 @@ export async function POST(request: Request) {
     if (err instanceof AuthError) {
       return NextResponse.json({ error: err.message }, { status: err.status });
     }
-    return NextResponse.json({ error: "Không thể tạo đơn hàng" }, { status: 500 });
+    console.error("[admin/orders] create failed:", err);
+    return NextResponse.json(
+      { error: apiErrorMessage(err, "Không thể tạo đơn hàng") },
+      { status: 500 }
+    );
   }
 }

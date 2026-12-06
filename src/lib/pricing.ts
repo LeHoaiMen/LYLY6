@@ -1,9 +1,10 @@
-import { RoundingRule } from "@prisma/client";
-
+// Hàm thuần, dùng được cả trên server lẫn client.
+// `roundingRule` nhận dạng chuỗi của enum RoundingRule để không kéo Prisma
+// client vào browser bundle khi dùng lại để tính trước tổng tiền trên UI.
 export function calculateBillableWeight(
   actualWeight: number,
   minWeight: number | null,
-  roundingRule: RoundingRule
+  roundingRule: string
 ): number {
   let weight = actualWeight;
 
@@ -27,4 +28,3 @@ export function calculateItemSubtotal(
 ): number {
   return Math.round(billableWeight * unitPrice) + surcharge;
 }
-

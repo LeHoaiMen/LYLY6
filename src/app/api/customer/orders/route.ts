@@ -2,6 +2,19 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { requireRole, AuthError } from "@/lib/auth/rbac";
 import { onlineOrderSchema } from "@/lib/validations/online-order";
+import { apiErrorMessage } from "@/lib/db/error-message";
+import {
+  deletedAtFilter,
+  locationNonceReady,
+  orderOmit,
+  softDeleteReady,
+} from "@/lib/db/soft-delete-compat";
+import {
+  consumeLocationNonce,
+  validateConfirmationForOrder,
+  verifyLocationConfirmationToken,
+  type LocationConfirmationTokenResult,
+} from "@/lib/maps/location-confirmation";
 
 function generateOrderCode(): string {
   const now = new Date();
@@ -12,15 +25,27 @@ function generateOrderCode(): string {
   return `LL6-${y}${m}${d}-${rand}`;
 }
 
+function addressDataFromConfirmation(result: LocationConfirmationTokenResult) {
+  return {
+    fullAddress: result.payload.fullAddress,
+    latitude: result.payload.latitude,
+    longitude: result.payload.longitude,
+    locationNotes: result.payload.locationNotes ?? null,
+    source: result.payload.source,
+    gpsAccuracyMeters: result.payload.gpsAccuracyMeters ?? null,
+  };
+}
+
 export async function GET() {
   try {
     const user = await requireRole(["CUSTOMER"]);
+    const ready = await softDeleteReady();
     if (!user.customerProfileId) {
       return NextResponse.json({ orders: [] });
     }
 
     const orders = await prisma.order.findMany({
-      where: { customerId: user.customerProfileId },
+      where: { customerId: user.customerProfileId, ...deletedAtFilter(ready) },
       include: {
         items: true,
         processing: {
@@ -36,6 +61,7 @@ export async function GET() {
         },
       },
       orderBy: { createdAt: "desc" },
+      omit: orderOmit(ready),
     });
 
     return NextResponse.json({ orders });
@@ -57,56 +83,27 @@ export async function POST(request: Request) {
       );
     }
 
-    const body = await request.json();
-    const parsed = onlineOrderSchema.safeParse(body);
-
+    const parsed = onlineOrderSchema.safeParse(await request.json());
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "Dữ liệu không hợp lệ" },
         { status: 400 }
       );
     }
-
-    // Tạm thời vô hiệu hóa giao nhận tận nhà: backend chưa có cơ chế xác thực
-    // vị trí bền vững (token/nonce). Không tạo đơn với tọa độ chưa được xác minh.
-    // Luồng mang đồ đến cửa hàng (DROP_OFF) không cần địa chỉ vẫn hoạt động bình thường.
-    if (parsed.data.deliveryType === "PICKUP_DELIVERY") {
-      return NextResponse.json(
-        {
-          error:
-            "Hiện chưa hỗ trợ nhận và giao tận nhà. Vui lòng chọn mang đồ đến cửa hàng hoặc liên hệ cửa hàng để được hỗ trợ.",
-        },
-        { status: 400 }
-      );
-    }
-
-    const deliveryType: string = parsed.data.deliveryType;
-    const pickupAddress =
-      parsed.data.pickupLocation?.fullAddress ?? parsed.data.pickupAddress;
-    if (
-      deliveryType === "PICKUP_DELIVERY" &&
-      (!pickupAddress || pickupAddress.length < 5)
-    ) {
-      return NextResponse.json(
-        { error: "Vui lòng nhập địa chỉ lấy/giao đồ tận nhà" },
-        { status: 400 }
-      );
-    }
+    const data = parsed.data;
 
     const branch = await prisma.branch.findUnique({
       where: { code: "LL6-CT01" },
       select: { id: true },
     });
-
     if (!branch) {
       return NextResponse.json({ error: "Không tìm thấy chi nhánh" }, { status: 400 });
     }
 
-    const uniqueServiceIds = Array.from(new Set(parsed.data.serviceIds));
+    const uniqueServiceIds = Array.from(new Set(data.serviceIds));
     const services = await prisma.service.findMany({
       where: { id: { in: uniqueServiceIds }, isActive: true },
     });
-
     if (services.length !== uniqueServiceIds.length) {
       return NextResponse.json(
         { error: "Một hoặc nhiều dịch vụ không hợp lệ hoặc đã ngừng cung cấp" },
@@ -114,28 +111,56 @@ export async function POST(request: Request) {
       );
     }
 
-    const pickupLocation =
-      parsed.data.pickupLocation ??
-      (parsed.data.pickupAddress
-        ? {
-            fullAddress: parsed.data.pickupAddress,
-            latitude: null,
-            longitude: null,
-            locationNotes: undefined,
-            source: "MANUAL" as const,
-            gpsAccuracyMeters: null,
-          }
-        : null);
-    const deliveryLocation = parsed.data.deliveryLocation ?? pickupLocation;
-    if (
-      deliveryType === "PICKUP_DELIVERY" &&
-      (!pickupLocation || pickupLocation.latitude === null || pickupLocation.longitude === null ||
-        !deliveryLocation || deliveryLocation.latitude === null || deliveryLocation.longitude === null)
-    ) {
-      return NextResponse.json({ error: "Vui lòng chọn tọa độ lấy và giao hàng trên bản đồ" }, { status: 400 });
+    const now = new Date();
+    let locationConfirmation: LocationConfirmationTokenResult | null = null;
+
+    if (data.deliveryType === "PICKUP_DELIVERY") {
+      if (!(await locationNonceReady())) {
+        return NextResponse.json(
+          { error: "Tính năng nhận/giao tận nhà chưa sẵn sàng. Vui lòng chọn mang đồ đến cửa hàng." },
+          { status: 503 }
+        );
+      }
+      const bookingSessionId = data.bookingSessionId!;
+      // Chỉ một bằng chứng cho cả địa chỉ lấy và giao (hai địa chỉ cùng vị trí).
+      const token = data.locationConfirmationToken ?? data.pickupConfirmationToken!;
+      const result = await verifyLocationConfirmationToken(token);
+
+      const error = validateConfirmationForOrder(
+        token,
+        result,
+        "PICKUP",
+        user.id,
+        bookingSessionId,
+        {
+          fullAddress: data.pickupLocation!.fullAddress,
+          latitude: data.pickupLocation!.latitude ?? null,
+          longitude: data.pickupLocation!.longitude ?? null,
+        }
+      );
+      if (error) return NextResponse.json({ error }, { status: 400 });
+
+      locationConfirmation = result;
     }
 
     const order = await prisma.$transaction(async (tx) => {
+      if (locationConfirmation) {
+        const consumed = await consumeLocationNonce(tx, locationConfirmation.payload, now);
+        if (!consumed) {
+          throw new AuthError(
+            "Vị trí đã được sử dụng hoặc hết hạn. Vui lòng xác nhận lại.",
+            409
+          );
+        }
+      }
+
+      const sharedAddress = locationConfirmation
+        ? addressDataFromConfirmation(locationConfirmation)
+        : null;
+      const sharedConfirmedAt = locationConfirmation
+        ? new Date(locationConfirmation.issuedAt * 1000)
+        : null;
+
       return tx.order.create({
         data: {
           orderCode: generateOrderCode(),
@@ -143,14 +168,11 @@ export async function POST(request: Request) {
           customerId: user.customerProfileId!,
           createdById: user.id,
           orderType: "ONLINE",
-          deliveryType: parsed.data.deliveryType,
+          deliveryType: data.deliveryType,
           status: "PENDING_CONFIRMATION",
           paymentStatus: "UNPAID",
-          pickupAddress:
-            deliveryType === "PICKUP_DELIVERY"
-              ? pickupLocation?.fullAddress
-              : null,
-          notes: parsed.data.notes,
+          pickupAddress: sharedAddress?.fullAddress ?? null,
+          notes: data.notes,
           items: {
             create: services.map((svc) => ({
               serviceId: svc.id,
@@ -191,39 +213,35 @@ export async function POST(request: Request) {
               note: "Khách hàng đặt lịch trực tuyến (chờ cân đo thực tế)",
             },
           },
-          ...(parsed.data.deliveryType === "PICKUP_DELIVERY" && pickupLocation && deliveryLocation
+          ...(sharedAddress && sharedConfirmedAt
             ? {
+                // Một vị trí được xác nhận → lưu cho cả hai loại địa chỉ.
                 addresses: {
                   create: [
-                    { ...pickupLocation, addressType: "PICKUP" as const },
-                    { ...deliveryLocation, addressType: "DELIVERY" as const },
-                  ].map((location) => ({
-                    addressType: location.addressType,
-                    fullAddress: location.fullAddress,
-                    latitude: location.latitude ?? null,
-                    longitude: location.longitude ?? null,
-                    locationNotes: location.locationNotes || null,
-                    source: location.source,
-                    gpsAccuracyMeters: location.gpsAccuracyMeters ?? null,
-                    confirmedAt: new Date(),
-                  })),
+                    {
+                      ...sharedAddress,
+                      addressType: "PICKUP" as const,
+                      confirmedAt: sharedConfirmedAt,
+                    },
+                    {
+                      ...sharedAddress,
+                      addressType: "DELIVERY" as const,
+                      confirmedAt: sharedConfirmedAt,
+                    },
+                  ],
                 },
-              }
-            : {}),
-          ...(parsed.data.deliveryType === "PICKUP_DELIVERY" &&
-          pickupLocation
-            ? {
                 deliveryTasks: {
                   create: {
-                    taskType: "PICKUP",
-                    address: pickupLocation.fullAddress,
-                    status: "PENDING",
+                    taskType: "PICKUP" as const,
+                    address: sharedAddress.fullAddress,
+                    status: "PENDING" as const,
                   },
                 },
               }
             : {}),
         },
         include: { items: true },
+        omit: { deletedAt: true },
       });
     });
 
@@ -232,6 +250,10 @@ export async function POST(request: Request) {
     if (err instanceof AuthError) {
       return NextResponse.json({ error: err.message }, { status: err.status });
     }
-    return NextResponse.json({ error: "Không thể đặt lịch lúc này" }, { status: 500 });
+    console.error("[customer/orders] create failed:", err);
+    return NextResponse.json(
+      { error: apiErrorMessage(err, "Không thể đặt lịch lúc này") },
+      { status: 500 }
+    );
   }
 }

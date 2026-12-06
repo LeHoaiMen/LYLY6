@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { formatVND } from "@/lib/format";
@@ -18,6 +18,7 @@ interface TransactionRow {
 
 interface OrderPaymentSectionProps {
   orderId: string;
+  disabled: boolean;
   totalAmount: number;
   paidAmount: number;
   debtAmount: number;
@@ -27,6 +28,7 @@ interface OrderPaymentSectionProps {
 
 export function OrderPaymentSection({
   orderId,
+  disabled,
   totalAmount,
   paidAmount,
   debtAmount,
@@ -39,10 +41,12 @@ export function OrderPaymentSection({
   const [note, setNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const submitLock = useRef(false);
 
   async function handleCollect(e: React.FormEvent) {
     e.preventDefault();
-    if (submitting) return;
+    if (disabled || submitting || submitLock.current) return;
+    submitLock.current = true;
     setError(null);
     setSubmitting(true);
 
@@ -68,19 +72,27 @@ export function OrderPaymentSection({
     } catch {
       setError("Lỗi kết nối máy chủ");
     } finally {
+      submitLock.current = false;
       setSubmitting(false);
     }
   }
 
   async function handleRefund(parentTx: TransactionRow) {
-    if (submitting) return;
+    if (disabled || submitting || submitLock.current) return;
+    submitLock.current = true;
     const input = window.prompt(
       `Nhập số tiền hoàn lại (tối đa ${formatVND(parentTx.amount)}):`,
       String(parentTx.amount)
     );
-    if (!input) return;
+    if (!input) {
+      submitLock.current = false;
+      return;
+    }
     const refundAmount = Number(input);
-    if (!Number.isFinite(refundAmount) || refundAmount <= 0) return;
+    if (!Number.isFinite(refundAmount) || refundAmount <= 0) {
+      submitLock.current = false;
+      return;
+    }
 
     setError(null);
     setSubmitting(true);
@@ -106,6 +118,7 @@ export function OrderPaymentSection({
     } catch {
       setError("Lỗi kết nối máy chủ");
     } finally {
+      submitLock.current = false;
       setSubmitting(false);
     }
   }
@@ -144,6 +157,12 @@ export function OrderPaymentSection({
           </div>
         )}
 
+        {disabled && (
+          <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">
+            Đơn đã được lưu trữ. Lịch sử giao dịch vẫn được giữ lại nhưng không thể thu/hoàn tiền.
+          </p>
+        )}
+
         <form onSubmit={handleCollect} className="grid gap-3 sm:grid-cols-4 items-end">
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">
@@ -151,6 +170,7 @@ export function OrderPaymentSection({
             </label>
             <select
               value={method}
+              disabled={disabled}
               onChange={(e) => setMethod(e.target.value as "CASH" | "BANK_TRANSFER")}
               className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
             >
@@ -166,6 +186,7 @@ export function OrderPaymentSection({
               type="number"
               min="1"
               required
+              disabled={disabled}
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
               placeholder="Nhập số tiền"
@@ -178,6 +199,7 @@ export function OrderPaymentSection({
             </label>
             <input
               type="text"
+              disabled={disabled}
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="Tùy chọn"
@@ -186,7 +208,7 @@ export function OrderPaymentSection({
           </div>
           <Button
             type="submit"
-            disabled={submitting}
+            disabled={disabled || submitting}
             className="bg-sky-600 hover:bg-sky-700 text-white"
           >
             <CreditCard className="h-4 w-4 mr-1.5" />
@@ -230,7 +252,7 @@ export function OrderPaymentSection({
                       type="button"
                       size="sm"
                       variant="outline"
-                      disabled={submitting}
+                      disabled={disabled || submitting}
                       onClick={() => handleRefund(tx)}
                     >
                       <RotateCcw className="h-3.5 w-3.5 mr-1" />

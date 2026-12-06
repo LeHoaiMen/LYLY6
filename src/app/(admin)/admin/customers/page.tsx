@@ -5,6 +5,8 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { formatVND } from "@/lib/format";
 import { Search, UserPlus, History, AlertCircle, ChevronLeft, ChevronRight } from "lucide-react";
+import { ArchiveButton } from "@/components/admin/ArchiveButton";
+import { CustomerEditDialog } from "@/components/admin/CustomerEditDialog";
 
 interface OrderSummary {
   id: string;
@@ -32,6 +34,7 @@ interface CustomerRow {
   accountActive: boolean;
   accountRole: string | null;
   createdAt: string;
+  deletedAt: string | null;
   orders: OrderSummary[];
 }
 
@@ -40,11 +43,6 @@ interface Pagination {
   pageSize: number;
   total: number;
   totalPages: number;
-}
-
-interface CustomersResponse {
-  customers: CustomerRow[];
-  pagination: Pagination;
 }
 
 const SOURCE_FILTERS: { key: string; label: string }[] = [
@@ -73,6 +71,8 @@ export default function AdminCustomersPage() {
   const [sourceFilter, setSourceFilter] = useState("all");
   const [loading, setLoading] = useState(true);
   const [selectedCustomer, setSelectedCustomer] = useState<CustomerRow | null>(null);
+  const [archived, setArchived] = useState(false);
+  const [notice, setNotice] = useState("");
 
   // Form thêm khách hàng
   const [showAdd, setShowAdd] = useState(false);
@@ -86,12 +86,15 @@ export default function AdminCustomersPage() {
     setLoading(true);
     try {
       const res = await fetch(
-        `/api/admin/customers?q=${encodeURIComponent(q)}&source=${encodeURIComponent(source)}&page=${page}&pageSize=${pagination.pageSize}`
+        `/api/admin/customers?q=${encodeURIComponent(q)}&source=${encodeURIComponent(source)}&page=${page}&pageSize=${pagination.pageSize}${archived ? "&archived=1" : ""}`
       );
-      const data = (await res.json()) as CustomersResponse;
+      const data = await res.json();
       if (res.ok) {
         setCustomers(data.customers ?? []);
         setPagination((prev) => data.pagination ?? prev);
+      } else {
+        setCustomers([]);
+        setNotice(data.error ?? "Không tải được danh sách khách hàng");
       }
     } finally {
       setLoading(false);
@@ -104,12 +107,17 @@ export default function AdminCustomersPage() {
       try {
         setLoading(true);
         const res = await fetch(
-          `/api/admin/customers?q=${encodeURIComponent(query)}&source=${encodeURIComponent(sourceFilter)}&page=1&pageSize=${pagination.pageSize}`
+          `/api/admin/customers?q=${encodeURIComponent(query)}&source=${encodeURIComponent(sourceFilter)}&page=1&pageSize=${pagination.pageSize}${archived ? "&archived=1" : ""}`
         );
-        const data = (await res.json()) as CustomersResponse;
-        if (!cancelled && res.ok) {
-          setCustomers(data.customers ?? []);
-          setPagination((prev) => data.pagination ?? prev);
+        const data = await res.json();
+        if (!cancelled) {
+          if (res.ok) {
+            setCustomers(data.customers ?? []);
+            setPagination((prev) => data.pagination ?? prev);
+          } else {
+            setCustomers([]);
+            setNotice(data.error ?? "Không tải được danh sách khách hàng");
+          }
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -118,7 +126,7 @@ export default function AdminCustomersPage() {
     return () => {
       cancelled = true;
     };
-  }, [query, sourceFilter, pagination.pageSize]);
+  }, [query, sourceFilter, pagination.pageSize, archived]);
 
   async function handleAddCustomer(e: React.FormEvent) {
     e.preventDefault();
@@ -216,6 +224,29 @@ export default function AdminCustomersPage() {
         </form>
       )}
 
+      {notice && (
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
+          {notice}
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Chế độ danh sách khách hàng">
+        <Button
+          size="sm"
+          variant={archived ? "outline" : "default"}
+          onClick={() => { setArchived(false); setNotice(""); setSelectedCustomer(null); }}
+        >
+          Khách hàng hoạt động
+        </Button>
+        <Button
+          size="sm"
+          variant={archived ? "default" : "outline"}
+          onClick={() => { setArchived(true); setNotice(""); setSelectedCustomer(null); }}
+        >
+          Khách hàng đã lưu trữ
+        </Button>
+      </div>
+
       {/* Bộ lọc nguồn khách */}
       <div className="flex flex-wrap gap-2">
         {SOURCE_FILTERS.map((filter) => {
@@ -283,7 +314,14 @@ export default function AdminCustomersPage() {
                 >
                   <div className="flex items-start justify-between gap-3 mb-2">
                     <div>
-                      <h3 className="font-semibold text-slate-900">{c.fullName}</h3>
+                      <h3 className="font-semibold text-slate-900">
+                        {c.fullName}
+                        {c.deletedAt && (
+                          <span className="ml-2 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">
+                            Đã lưu trữ
+                          </span>
+                        )}
+                      </h3>
                       <p className="text-sm text-slate-600">
                         {c.phone ?? "Chưa có số điện thoại đầy đủ"}
                       </p>
@@ -326,6 +364,26 @@ export default function AdminCustomersPage() {
                       <History className="h-4 w-4 mr-1" />
                       Lịch sử
                     </Button>
+                    <CustomerEditDialog
+                      customer={{
+                        id: c.id,
+                        fullName: c.fullName,
+                        phone: c.phone,
+                        address: c.address,
+                        notes: c.notes,
+                        hasAccount: c.hasAccount,
+                      }}
+                      onDone={() => fetchCustomers(query, sourceFilter, pagination.page)}
+                      onSuccess={setNotice}
+                    />
+                    <ArchiveButton
+                      kind="customers"
+                      id={c.id}
+                      label={`khách hàng ${c.fullName}`}
+                      archived={Boolean(c.deletedAt)}
+                      onDone={() => fetchCustomers(query, sourceFilter, pagination.page)}
+                      onSuccess={setNotice}
+                    />
                   </div>
                 </div>
               ))}
@@ -358,6 +416,11 @@ export default function AdminCustomersPage() {
                     >
                       <td className="px-4 py-3 font-medium text-slate-900">
                         {c.fullName}
+                        {c.deletedAt && (
+                          <span className="ml-2 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">
+                            Đã lưu trữ
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-slate-700">
                         {c.phone ?? "Chưa có SĐT đầy đủ"}
@@ -381,19 +444,41 @@ export default function AdminCustomersPage() {
                         {new Date(c.lastOrderAt).toLocaleDateString("vi-VN")}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            setSelectedCustomer(
-                              selectedCustomer?.id === c.id ? null : c
-                            );
-                          }}
-                        >
-                          <History className="h-4 w-4 mr-1" />
-                          Lịch sử
-                        </Button>
+                        <div className="flex items-center justify-end gap-1">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setSelectedCustomer(
+                                selectedCustomer?.id === c.id ? null : c
+                              );
+                            }}
+                          >
+                            <History className="h-4 w-4 mr-1" />
+                            Lịch sử
+                          </Button>
+                          <CustomerEditDialog
+                            customer={{
+                              id: c.id,
+                              fullName: c.fullName,
+                              phone: c.phone,
+                              address: c.address,
+                              notes: c.notes,
+                              hasAccount: c.hasAccount,
+                            }}
+                            onDone={() => fetchCustomers(query, sourceFilter, pagination.page)}
+                            onSuccess={setNotice}
+                          />
+                          <ArchiveButton
+                            kind="customers"
+                            id={c.id}
+                            label={`khách hàng ${c.fullName}`}
+                            archived={Boolean(c.deletedAt)}
+                            onDone={() => fetchCustomers(query, sourceFilter, pagination.page)}
+                            onSuccess={setNotice}
+                          />
+                        </div>
                       </td>
                     </tr>
                   ))}

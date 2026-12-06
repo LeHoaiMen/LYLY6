@@ -3,6 +3,8 @@ import Image from "next/image";
 import { prisma } from "@/lib/db/prisma";
 import { getCurrentUser } from "@/lib/auth/rbac";
 import { formatVND } from "@/lib/format";
+import { processingDisplayLabel } from "@/lib/orders/processing";
+import { deletedAtFilter, softDeleteReady } from "@/lib/db/soft-delete-compat";
 import { Button } from "@/components/ui/button";
 import { CustomerHeaderActions } from "@/components/customer/CustomerHeaderActions";
 import BottomNavigation from "@/components/customer/BottomNavigation";
@@ -32,17 +34,9 @@ const ORDER_STATUS_LABELS: Record<string, string> = {
   CANCELLED: "Đã hủy",
 };
 
-const PROCESSING_LABELS: Record<string, string> = {
-  WAITING_FOR_WASH: "Chờ giặt",
-  WASHING: "Đang giặt",
-  WASHED: "Đã giặt",
-  DRYING: "Đang sấy",
-  DRIED: "Đã sấy",
-  COMPLETED: "Hoàn tất xử lý",
-};
-
 export default async function HomePage() {
   const user = await getCurrentUser();
+  const ready = await softDeleteReady();
 
   const services = await prisma.service.findMany({
     where: { isActive: true },
@@ -54,6 +48,7 @@ export default async function HomePage() {
     ? await prisma.order.findFirst({
         where: {
           customerId: user.customerProfileId,
+          ...deletedAtFilter(ready),
           status: { notIn: ["COMPLETED", "CANCELLED"] },
         },
         orderBy: { createdAt: "desc" },
@@ -161,9 +156,7 @@ export default async function HomePage() {
               </p>
               {activeOrder.processing && (
                 <p className="mt-1 text-xs text-slate-500">
-                  Tiến độ:{" "}
-                  {PROCESSING_LABELS[activeOrder.processing.status] ??
-                    activeOrder.processing.status}
+                  Tiến độ: {processingDisplayLabel(activeOrder.processing.status)}
                 </p>
               )}
               <div className="mt-2 flex items-center justify-between text-sm">
