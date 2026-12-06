@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db/prisma";
-import { formatVND } from "@/lib/format";
+import { formatOrderPlacedAt, formatVND } from "@/lib/format";
+import { orderStatusLabel } from "@/lib/orders/status-labels";
 import { OrderPaymentSection } from "@/components/admin/OrderPaymentSection";
 import {
   getBranchScope,
@@ -96,7 +97,7 @@ export default async function AdminOrderDetailPage({
             </span>
           )}
           <span className="rounded-full bg-sky-50 px-3 py-1 text-sm font-medium text-sky-700 border border-sky-200">
-            {order.status}
+            {orderStatusLabel(order.status)}
           </span>
           <OrderArchiveControl
             orderId={order.id}
@@ -112,6 +113,12 @@ export default async function AdminOrderDetailPage({
         <p><span className="text-slate-500">SĐT:</span> {order.customer.phone ?? (order.customerPhoneSuffix ? `Khách tại quầy · ***${order.customerPhoneSuffix}` : "Chưa cung cấp")}</p>
         <p><span className="text-slate-500">Địa chỉ:</span> {order.customer.address ?? "—"}</p>
         <p><span className="text-slate-500">Ghi chú:</span> {order.notes ?? "—"}</p>
+        <p>
+          <span className="text-slate-500">Thời gian đặt đơn:</span>{" "}
+          <time dateTime={order.createdAt.toISOString()}>
+            {formatOrderPlacedAt(order.createdAt, true)}
+          </time>
+        </p>
       </div>
 
       <OrderEditSection
@@ -156,6 +163,24 @@ export default async function AdminOrderDetailPage({
           ...item,
           createdAt: item.createdAt.toISOString(),
         })) ?? []}
+        deliveryFee={order.deliveryFee}
+        discount={order.discount}
+        paidAmount={order.paidAmount}
+        initialWeights={Object.fromEntries(
+          order.items.map((item) => [
+            item.id,
+            item.actualWeight === null ? null : item.actualWeight.toString(),
+          ])
+        )}
+        items={order.items.map((item) => ({
+          id: item.id,
+          serviceName: item.serviceName,
+          unit: item.unit,
+          unitPrice: item.unitPrice,
+          minWeight: item.minWeight === null ? null : Number(item.minWeight),
+          roundingRule: item.roundingRule,
+          surcharge: item.surcharge,
+        }))}
       />
 
       <OrderPaymentSection
@@ -199,8 +224,8 @@ export default async function AdminOrderDetailPage({
           {order.statusHistory.map((h) => (
             <div key={h.id} className="flex justify-between text-slate-600">
               <span>
-                {h.fromStatus ? `${h.fromStatus} → ` : ""}
-                <strong className="text-slate-900">{h.toStatus}</strong>
+                {h.fromStatus ? `${orderStatusLabel(h.fromStatus)} → ` : ""}
+                <strong className="text-slate-900">{orderStatusLabel(h.toStatus)}</strong>
                 {h.note ? ` (${h.note})` : ""}
               </span>
               <span className="text-xs text-slate-500">

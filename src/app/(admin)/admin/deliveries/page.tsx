@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { ReadOnlyLocationMap } from "@/components/maps/ReadOnlyLocationMapLoader";
 import { normalizeCoordinates } from "@/lib/maps/location";
+import { deliveryStatusLabel } from "@/lib/orders/status-labels";
 
 interface DeliveryTaskRow {
   id: string;
@@ -178,7 +179,7 @@ export default function AdminDeliveriesPage() {
                   </td>
                   <td className="px-4 py-3">
                     <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium">
-                      {t.status}
+                      {deliveryStatusLabel(t.status)}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-right space-x-2">

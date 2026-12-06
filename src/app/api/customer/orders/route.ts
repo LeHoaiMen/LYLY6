@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db/prisma";
 import { requireRole, AuthError } from "@/lib/auth/rbac";
 import { onlineOrderSchema } from "@/lib/validations/online-order";
 import { apiErrorMessage } from "@/lib/db/error-message";
+import { sendNewOrderPush } from "@/lib/push/send";
 import {
   deletedAtFilter,
   locationNonceReady,
@@ -244,6 +245,11 @@ export async function POST(request: Request) {
         omit: { deletedAt: true },
       });
     });
+
+    // Push là bước phụ: lỗi ở đây KHÔNG làm đơn đặt hàng thất bại.
+    await sendNewOrderPush(order.id).catch((error) =>
+      console.error("[customer/orders] push skipped:", error)
+    );
 
     return NextResponse.json({ order }, { status: 201 });
   } catch (err) {

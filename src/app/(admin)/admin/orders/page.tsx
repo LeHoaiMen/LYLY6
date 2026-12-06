@@ -4,9 +4,18 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { formatVND } from "@/lib/format";
+import { formatOrderPlacedAt, formatVND } from "@/lib/format";
 import { Plus, Search, Eye, Trash2, AlertCircle } from "lucide-react";
 import { ArchiveButton } from "@/components/admin/ArchiveButton";
+import {
+  ORDER_STATUS_LABELS,
+  orderStatusLabel,
+} from "@/lib/orders/status-labels";
+import {
+  PROCESSING_DISPLAY_LABELS,
+  PROCESSING_DISPLAY_STAGES,
+  processingDisplayLabel,
+} from "@/lib/orders/processing";
 
 interface ServiceOption {
   id: string;
@@ -49,6 +58,7 @@ export default function AdminOrdersPage() {
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("ALL");
+  const [processingFilter, setProcessingFilter] = useState("ALL");
   const [date, setDate] = useState("");
   const [archived, setArchived] = useState(false);
   const [notice, setNotice] = useState("");
@@ -68,6 +78,7 @@ export default function AdminOrdersPage() {
       const params = new URLSearchParams();
       if (q) params.set("q", q);
       if (status !== "ALL") params.set("status", status);
+      if (processingFilter !== "ALL") params.set("processing", processingFilter);
       if (date) params.set("date", date);
       if (archived) params.set("archived", "1");
 
@@ -82,7 +93,7 @@ export default function AdminOrdersPage() {
     } finally {
       setLoading(false);
     }
-  }, [q, status, date, archived]);
+  }, [q, status, processingFilter, date, archived]);
 
   useEffect(() => {
     let cancelled = false;
@@ -370,7 +381,7 @@ export default function AdminOrdersPage() {
           e.preventDefault();
           fetchOrders();
         }}
-        className="grid gap-3 sm:grid-cols-4"
+        className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5"
       >
         <div className="relative sm:col-span-2">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
@@ -388,22 +399,33 @@ export default function AdminOrdersPage() {
           className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
         >
           <option value="ALL">Tất cả trạng thái</option>
-          <option value="PENDING_CONFIRMATION">Chờ xác nhận</option>
-          <option value="RECEIVED">Đã nhận đồ</option>
-          <option value="WASHING">Đang giặt</option>
-          <option value="DRYING">Đang sấy</option>
-          <option value="READY">Sẵn sàng</option>
-          <option value="COMPLETED">Hoàn tất</option>
-          <option value="CANCELLED">Đã hủy</option>
+          {Object.entries(ORDER_STATUS_LABELS).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
         </select>
-        <div className="flex gap-2">
+        <select
+          value={processingFilter}
+          onChange={(e) => setProcessingFilter(e.target.value)}
+          aria-label="Lọc theo tiến độ giặt sấy"
+          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+        >
+          <option value="ALL">Mọi tiến độ giặt sấy</option>
+          {PROCESSING_DISPLAY_STAGES.map((stage) => (
+            <option key={stage} value={stage}>
+              {PROCESSING_DISPLAY_LABELS[stage]}
+            </option>
+          ))}
+        </select>
+        <div className="flex min-w-0 gap-2">
           <input
             type="date"
             value={date}
             onChange={(e) => setDate(e.target.value)}
-            className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+            className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
           />
-          <Button type="submit" variant="outline">
+          <Button type="submit" variant="outline" className="shrink-0">
             Lọc
           </Button>
         </div>
@@ -419,20 +441,21 @@ export default function AdminOrdersPage() {
               <th className="px-4 py-3 font-medium">Khối lượng</th>
               <th className="px-4 py-3 font-medium">Tổng tiền</th>
               <th className="px-4 py-3 font-medium">Trạng thái</th>
-              <th className="px-4 py-3 font-medium">Ngày nhận</th>
+              <th className="px-4 py-3 font-medium">Tiến độ giặt sấy</th>
+              <th className="px-4 py-3 font-medium">Ngày đặt đơn</th>
               <th className="px-4 py-3 font-medium text-right">Chi tiết</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200">
             {loading ? (
               <tr>
-                <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
+                <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
                   Đang tải dữ liệu...
                 </td>
               </tr>
             ) : orders.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
+                <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
                   Chưa có đơn hàng nào.
                 </td>
               </tr>
@@ -463,12 +486,12 @@ export default function AdminOrdersPage() {
                       <div className="text-xs text-slate-500">{o.customer.phone ?? (o.customerPhoneSuffix ? `Khách tại quầy · ***${o.customerPhoneSuffix}` : "Khách vãng lai")}</div>
                     </td>
                     <td className="px-4 py-3 text-slate-700">{totalWeight.toFixed(2)} kg</td>
-                    <td className="px-4 py-3 font-medium text-slate-900">
-                      {formatVND(o.totalAmount)}
+                    <td className="whitespace-nowrap px-4 py-3 font-medium text-slate-900">
+                      {o.totalAmount > 0 ? formatVND(o.totalAmount) : "Chờ báo giá"}
                     </td>
                     <td className="px-4 py-3">
                       <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
-                        {o.status}
+                        {orderStatusLabel(o.status)}
                       </span>
                       {o.deletedAt && (
                         <span className="ml-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700">
@@ -476,8 +499,13 @@ export default function AdminOrdersPage() {
                         </span>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-slate-600">
-                      {new Date(o.createdAt).toLocaleDateString("vi-VN")}
+                    <td className="whitespace-nowrap px-4 py-3 text-slate-600">
+                      <span className="rounded-full bg-sky-50 px-2.5 py-0.5 text-xs font-medium text-sky-700">
+                        {processingDisplayLabel(o.processing?.status)}
+                      </span>
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-slate-600">
+                      <span className="block">{formatOrderPlacedAt(o.createdAt)}</span>
                     </td>
                     <td className="px-4 py-3 text-right">
                       <div className="flex items-center justify-end gap-1">

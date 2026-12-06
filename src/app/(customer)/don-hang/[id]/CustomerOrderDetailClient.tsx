@@ -2,11 +2,11 @@
 
 import { use, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { BrandLogo } from "@/components/brand/BrandLogo";
+import { CustomerHeader } from "@/components/customer/CustomerHeader";
 import { Button } from "@/components/ui/button";
 import BottomNavigation from "@/components/customer/BottomNavigation";
 import { ShopContactLinks } from "@/components/brand/ShopContactLinks";
-import { formatVND } from "@/lib/format";
+import { formatDateTimeVN, formatOrderPlacedAt, formatVND } from "@/lib/format";
 import {
   PROCESSING_DISPLAY_LABELS,
   PROCESSING_DISPLAY_STAGES,
@@ -15,7 +15,6 @@ import {
 } from "@/lib/orders/processing";
 import {
   AlertCircle,
-  ArrowLeft,
   Check,
   MapPin,
   Package,
@@ -120,13 +119,6 @@ const DELIVERY_TYPE_LABELS: Record<string, string> = {
   PICKUP_DELIVERY: "Nhận và giao tận nhà",
 };
 
-function formatDateTime(value: string) {
-  return new Date(value).toLocaleString("vi-VN", {
-    dateStyle: "short",
-    timeStyle: "short",
-  });
-}
-
 export default function CustomerOrderDetailPage({
   params,
 }: {
@@ -179,18 +171,12 @@ export default function CustomerOrderDetailPage({
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900">
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-3xl items-center justify-between gap-3 px-4 sm:px-6">
-          <BrandLogo href="/" imageSize={40} />
-          <h1 className="text-base font-bold sm:text-lg">Chi tiết đơn hàng</h1>
-          <Link
-            href="/don-hang"
-            className="flex min-h-[44px] items-center gap-1 rounded-lg px-3 text-sm font-medium text-sky-700 hover:bg-sky-50"
-          >
-            <ArrowLeft className="h-4 w-4" /> Danh sách
-          </Link>
-        </div>
-      </header>
+      <CustomerHeader
+        title="Chi tiết đơn hàng"
+        rightHref="/don-hang"
+        rightLabel="Danh sách"
+        maxWidth="3xl"
+      />
 
       <main className="mx-auto w-full max-w-3xl space-y-4 px-4 pb-10 pt-5 sm:px-6 sm:pt-6">
         {state === "loading" && (
@@ -236,7 +222,10 @@ export default function CustomerOrderDetailPage({
                   <p className="text-sm text-slate-500">Đơn hàng</p>
                   <p className="text-xl font-bold text-[#2563EB]">{order.orderCode}</p>
                   <p className="mt-1 text-xs text-slate-500">
-                    Ngày tạo: {formatDateTime(order.createdAt)}
+                    Thời gian đặt đơn:{" "}
+                    <time dateTime={order.createdAt}>
+                      {formatOrderPlacedAt(order.createdAt, true)}
+                    </time>
                   </p>
                 </div>
                 <span className="rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-semibold text-[#2563EB]">
@@ -287,7 +276,7 @@ export default function CustomerOrderDetailPage({
                     {!order.processing.requiresDrying && " · Đơn không cần sấy"}
                   </p>
                   <p className="mt-1 text-xs text-slate-500">
-                    Cập nhật gần nhất: {formatDateTime(order.processing.updatedAt)}
+                    Cập nhật gần nhất: {formatDateTimeVN(order.processing.updatedAt)}
                   </p>
                   {history.length > 0 ? (
                     <ol className="mt-4 space-y-3 border-l-2 border-[#DBEAFE] pl-4">
@@ -298,7 +287,7 @@ export default function CustomerOrderDetailPage({
                             {processingDisplayLabel(event.toStatus)}
                           </p>
                           <p className="text-xs text-slate-500">
-                            {formatDateTime(event.createdAt)}
+                            {formatDateTimeVN(event.createdAt)}
                           </p>
                           {event.note && (
                             <p className="mt-0.5 text-xs text-slate-600">
@@ -333,7 +322,7 @@ export default function CustomerOrderDetailPage({
                         {STATUS_LABELS[event.toStatus] ?? "Trạng thái đang cập nhật"}
                       </p>
                       <p className="text-xs text-slate-500">
-                        {formatDateTime(event.createdAt)}
+                        {formatDateTimeVN(event.createdAt)}
                       </p>
                       {event.note && (
                         <p className="text-xs text-slate-600">{event.note}</p>
@@ -360,14 +349,16 @@ export default function CustomerOrderDetailPage({
                           ? `${Number(item.actualWeight)} ${item.unit} (thực tế)`
                           : item.estimatedWeight
                           ? `${Number(item.estimatedWeight)} ${item.unit} (ước tính)`
-                          : "Chờ cân đo"}
+                          : "Đang chờ cân và báo giá"}
                         {typeof item.unitPrice === "number"
                           ? ` · Đơn giá: ${formatVND(item.unitPrice)} / ${item.unit}`
                           : ""}
                       </p>
                     </div>
                     <span className="shrink-0 font-semibold">
-                      {item.subtotal > 0 ? formatVND(item.subtotal) : "Chờ cân đo"}
+                      {item.subtotal > 0
+                        ? formatVND(item.subtotal)
+                        : "Đang chờ cân và báo giá"}
                     </span>
                   </div>
                 ))}
@@ -382,14 +373,18 @@ export default function CustomerOrderDetailPage({
                   {PAYMENT_LABELS[order.paymentStatus] ?? "Đang cập nhật"}
                 </p>
                 <p>
-                  <span className="text-slate-500">Tổng:</span>{" "}
-                  {order.totalAmount > 0 ? formatVND(order.totalAmount) : "Chờ cân đo"}
+                  <span className="text-slate-500">Tổng tiền đơn hàng:</span>{" "}
+                  {order.totalAmount > 0
+                    ? formatVND(order.totalAmount)
+                    : "Đang chờ cân và báo giá"}
                 </p>
                 <p>
-                  <span className="text-slate-500">Đã trả:</span>{" "}
-                  {formatVND(order.paidAmount)} ·{" "}
-                  <span className="text-slate-500">Còn lại:</span>{" "}
-                  {formatVND(order.debtAmount)}
+                  <span className="text-slate-500">Đã thanh toán:</span>{" "}
+                  {formatVND(order.paidAmount)}
+                </p>
+                <p>
+                  <span className="text-slate-500">Còn phải thanh toán:</span>{" "}
+                  {order.totalAmount > 0 ? formatVND(order.debtAmount) : "Chờ báo giá"}
                 </p>
               </div>
               {order.paymentTransactions && order.paymentTransactions.length > 0 && (
@@ -401,7 +396,7 @@ export default function CustomerOrderDetailPage({
                         <span>
                           {tx.type === "PAYMENT" ? "Thu tiền" : "Hoàn tiền"} ·{" "}
                           {tx.method === "CASH" ? "Tiền mặt" : "Chuyển khoản"} ·{" "}
-                          {formatDateTime(tx.createdAt)}
+                          {formatDateTimeVN(tx.createdAt)}
                         </span>
                         <span>{formatVND(tx.amount)}</span>
                       </li>
@@ -438,7 +433,7 @@ export default function CustomerOrderDetailPage({
                         <li key={`${task.taskType}-${index}-${event.id}`}>
                           {task.taskType === "PICKUP" ? "Lấy đồ" : "Giao đồ"}:{" "}
                           {DELIVERY_LABELS[event.toStatus] ?? "Đang cập nhật"} ·{" "}
-                          {formatDateTime(event.createdAt)}
+                          {formatDateTimeVN(event.createdAt)}
                         </li>
                       ))
                     )}

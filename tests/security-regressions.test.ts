@@ -38,6 +38,17 @@ import {
   deletedAtFilter,
   orderOmit,
 } from "../src/lib/db/soft-delete-compat";
+import { formatDateTimeVN, formatOrderPlacedAt } from "../src/lib/format";
+import {
+  deliveryStatusLabel,
+  orderStatusLabel,
+  paymentStatusLabel,
+} from "../src/lib/orders/status-labels";
+import { calculateCompletionPricing } from "../src/lib/orders/processing-pricing";
+import {
+  ORDER_STATUS_BY_PROCESSING_DISPLAY,
+  PROCESSING_STORED_BY_DISPLAY,
+} from "../src/lib/orders/processing";
 import { calculatePaymentState } from "../src/lib/payments/calculation";
 import { apiErrorMessage } from "../src/lib/db/error-message";
 import { editOrderSchema } from "../src/lib/validations/order-edit";
@@ -424,6 +435,58 @@ test("laundry progress maps legacy states to three display states without touchi
   assert.equal(processingDisplayLabel("DRIED"), "Đang giặt");
   assert.equal(processingDisplayLabel("READY"), "Chờ xác nhận");
   assert.equal(processingDisplayLabel("COMPLETED"), "Hoàn tất xử lý");
+});
+
+test("every declared enum status has a Vietnamese label and unknown codes stay safe", () => {
+  assert.equal(orderStatusLabel("PENDING_CONFIRMATION"), "Chờ xác nhận");
+  assert.equal(orderStatusLabel("CONFIRMED"), "Đã xác nhận");
+  assert.equal(orderStatusLabel("RECEIVED"), "Đã nhận đồ");
+  assert.equal(orderStatusLabel("WASHING"), "Đang giặt");
+  assert.equal(orderStatusLabel("DRYING"), "Đang sấy");
+  assert.equal(orderStatusLabel("FOLDING"), "Đang gấp");
+  assert.equal(orderStatusLabel("READY"), "Sẵn sàng");
+  assert.equal(orderStatusLabel("DELIVERING"), "Đang giao");
+  assert.equal(orderStatusLabel("COMPLETED"), "Hoàn tất");
+  assert.equal(orderStatusLabel("CANCELLED"), "Đã hủy");
+  assert.equal(orderStatusLabel("UNKNOWN_CODE"), "Trạng thái đang cập nhật");
+  assert.equal(orderStatusLabel(null), "Trạng thái đang cập nhật");
+
+  assert.equal(paymentStatusLabel("UNPAID"), "Chưa thanh toán");
+  assert.equal(paymentStatusLabel("PARTIALLY_REFUNDED"), "Hoàn tiền một phần");
+  assert.equal(paymentStatusLabel(undefined), "Trạng thái đang cập nhật");
+
+  assert.equal(deliveryStatusLabel("IN_PROGRESS"), "Đang thực hiện");
+  assert.equal(deliveryStatusLabel("FAILED"), "Thất bại");
+  assert.equal(deliveryStatusLabel("UNKNOWN"), "Trạng thái đang cập nhật");
+});
+
+test("processing filters keep legacy and intermediate states in the right bucket", () => {
+  assert.deepEqual(PROCESSING_STORED_BY_DISPLAY.PENDING, ["WAITING_FOR_WASH"]);
+  assert.deepEqual(PROCESSING_STORED_BY_DISPLAY.WASHING, ["WASHING", "WASHED", "DRYING", "DRIED"]);
+  assert.deepEqual(PROCESSING_STORED_BY_DISPLAY.COMPLETED, ["COMPLETED"]);
+  assert.deepEqual(ORDER_STATUS_BY_PROCESSING_DISPLAY.COMPLETED, ["READY", "COMPLETED"]);
+});
+
+test("completion pricing uses unit-price snapshots for one and many services", () => {
+  const base = {
+    bundle: { id: "a", serviceName: "Giặt khô", unit: "kg", unitPrice: 7000, minWeight: 1, roundingRule: "CEIL_0_5", surcharge: 0 },
+    shirt: { id: "b", serviceName: "Tẩy áo", unit: "cái", unitPrice: 20000, minWeight: null, roundingRule: "NONE", surcharge: 2000 },
+  };
+  const one = calculateCompletionPricing([base.bundle], { a: 1.2 }, 0, 0, 0);
+  assert.equal(one.priced[0].billableWeight, 1.5);
+  assert.equal(one.total, 10500);
+
+  const many = calculateCompletionPricing([base.bundle, base.shirt], { a: 1.2, b: 2 }, 5000, 2000, 3000);
+  assert.equal(many.subtotal, 10500 + 42000);
+  assert.equal(many.total, 55500);
+  assert.equal(many.debt, 52500);
+});
+
+test("order placed time is rendered in Vietnam timezone, including midnight boundary", () => {
+  assert.equal(formatOrderPlacedAt("2026-12-05T17:00:00.000Z"), "06/12/2026 – 00:00");
+  assert.equal(formatOrderPlacedAt("2026-12-06T16:59:59.000Z"), "06/12/2026 – 23:59");
+  assert.equal(formatOrderPlacedAt("2026-12-05T17:00:00.000Z", true), "06/12/2026 – 00:00:00");
+  assert.equal(formatDateTimeVN("2026-12-06T14:39:06.027Z"), "06/12/2026 – 21:39:06");
 });
 
 test("payment calculation handles full, partial and over payment without touching history", () => {

@@ -62,6 +62,20 @@ export function toStoredProcessingStatus(
   }
 }
 
+/** Các giá trị DB trung gian gộp vào một mốc hiển thị (dùng để lọc danh sách). */
+export const PROCESSING_STORED_BY_DISPLAY: Record<ProcessingDisplayStatus, ProcessingStatus[]> = {
+  PENDING: ["WAITING_FOR_WASH"],
+  WASHING: ["WASHING", "WASHED", "DRYING", "DRIED"],
+  COMPLETED: ["COMPLETED"],
+};
+
+/** Trạng thái Order legacy dùng khi đơn chưa có bản ghi OrderProcessing. */
+export const ORDER_STATUS_BY_PROCESSING_DISPLAY: Record<ProcessingDisplayStatus, string[]> = {
+  PENDING: ["PENDING_CONFIRMATION", "CONFIRMED", "RECEIVED"],
+  WASHING: ["WASHING", "DRYING", "FOLDING"],
+  COMPLETED: ["READY", "COMPLETED"],
+};
+
 export function canUpdateOrderProcessing(role: string): boolean {
   return role === "ADMIN" || role === "MANAGER" || role === "STAFF";
 }

@@ -6,9 +6,8 @@ import { formatVND } from "@/lib/format";
 import { processingDisplayLabel } from "@/lib/orders/processing";
 import { deletedAtFilter, softDeleteReady } from "@/lib/db/soft-delete-compat";
 import { Button } from "@/components/ui/button";
-import { CustomerHeaderActions } from "@/components/customer/CustomerHeaderActions";
+import { CustomerHeader } from "@/components/customer/CustomerHeader";
 import BottomNavigation from "@/components/customer/BottomNavigation";
-import { BrandLogo } from "@/components/brand/BrandLogo";
 import { ShopContactLinks } from "@/components/brand/ShopContactLinks";
 import {
   CalendarCheck,
@@ -70,14 +69,9 @@ export default async function HomePage() {
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900">
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
-          <BrandLogo href="/" imageSize={40} />
-          <CustomerHeaderActions
-            user={user ? { fullName: user.fullName, role: user.role } : null}
-          />
-        </div>
-      </header>
+      <CustomerHeader
+        user={user ? { fullName: user.fullName, role: user.role } : null}
+      />
 
       <main className="mx-auto w-full max-w-5xl px-4 pb-10 pt-5 sm:px-6 sm:pt-8">
         {/* Lời chào */}

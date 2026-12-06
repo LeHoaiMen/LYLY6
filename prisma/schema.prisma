@@ -189,6 +189,7 @@ model User {
   locationConfirmationNonces LocationConfirmationNonce[]
   notifications          Notification[]
   auditLogs              AuditLog[]
+  webPushSubscriptions   WebPushSubscription[]
 
   @@index([branchId, roleId])
 }
@@ -561,4 +562,32 @@ model AuditLog {
 
   @@index([branchId, createdAt])
   @@index([entityType, entityId])
+}
+
+model WebPushSubscription {
+  id             String    @id @default(cuid())
+  userId         String
+  endpoint       String    @unique
+  p256dh         String
+  auth           String
+  deviceLabel    String?
+  userAgent      String?
+  isActive       Boolean   @default(true)
+  lastFailureAt  DateTime? @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId, isActive])
+}
+
+model WebPushDelivery {
+  id        String    @id @default(cuid())
+  orderId   String    @unique
+  status    String    @default("PENDING")
+  attempts  Int       @default(0)
+  error     String?
+  createdAt DateTime  @default(now()) @db.Timestamptz(6)
+  sentAt    DateTime? @db.Timestamptz(6)
 }

@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { formatVND } from "@/lib/format";
+import { paymentStatusLabel } from "@/lib/orders/status-labels";
 import { CreditCard, RotateCcw, AlertCircle } from "lucide-react";
 
 interface TransactionRow {
@@ -131,7 +132,7 @@ export function OrderPaymentSection({
             Thu tiền đơn hàng
           </h2>
           <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
-            {paymentStatus}
+            {paymentStatusLabel(paymentStatus)}
           </span>
         </div>
 

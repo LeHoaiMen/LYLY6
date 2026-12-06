@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
 import { requirePermission, AuthError } from "@/lib/auth/rbac";
 import { createWalkInOrderSchema } from "@/lib/validations/business";
@@ -6,6 +7,12 @@ import { calculateBillableWeight, calculateItemSubtotal } from "@/lib/pricing";
 import { removeVietnameseDiacritics } from "@/lib/text";
 import { CUSTOMER_SELECT } from "@/lib/db/record-select";
 import { apiErrorMessage } from "@/lib/db/error-message";
+import { sendNewOrderPush } from "@/lib/push/send";
+import {
+  ORDER_STATUS_BY_PROCESSING_DISPLAY,
+  PROCESSING_STORED_BY_DISPLAY,
+  type ProcessingDisplayStatus,
+} from "@/lib/orders/processing";
 import {
   deletedAtFilter,
   orderOmit,
@@ -29,6 +36,13 @@ export async function GET(request: Request) {
     const status = searchParams.get("status");
     const q = searchParams.get("q")?.trim();
     const date = searchParams.get("date"); // YYYY-MM-DD
+    const processingParam = searchParams.get("processing");
+    const processingFilter =
+      processingParam === "PENDING" ||
+      processingParam === "WASHING" ||
+      processingParam === "COMPLETED"
+        ? (processingParam as ProcessingDisplayStatus)
+        : null;
     const archived = searchParams.get("archived") === "1";
     if (archived && !ready) {
       return NextResponse.json(
@@ -60,23 +74,37 @@ export async function GET(request: Request) {
         .map((customer) => customer.id);
     }
 
+    const conditions: Prisma.OrderWhereInput[] = [];
+    if (status && status !== "ALL") conditions.push({ status: status as never });
+    if (dateFilter) conditions.push({ createdAt: dateFilter });
+    if (q) {
+      conditions.push({
+        OR: [
+          { orderCode: { contains: q, mode: "insensitive" } },
+          { customer: { fullName: { contains: q, mode: "insensitive" } } },
+          { customerId: { in: customerIdsMatchingName } },
+          { customerPhoneSuffix: { contains: q } },
+          { customer: { phone: { contains: q } } },
+        ],
+      });
+    }
+    if (processingFilter) {
+      conditions.push({
+        OR: [
+          { processing: { status: { in: PROCESSING_STORED_BY_DISPLAY[processingFilter] } } },
+          {
+            processing: { is: null },
+            status: { in: ORDER_STATUS_BY_PROCESSING_DISPLAY[processingFilter] as never[] },
+          },
+        ],
+      });
+    }
+
     const orders = await prisma.order.findMany({
       where: {
         ...(user.branchId ? { branchId: user.branchId } : {}),
         ...deletedAtFilter(ready, archived),
-        ...(status && status !== "ALL" ? { status: status as never } : {}),
-        ...(dateFilter ? { createdAt: dateFilter } : {}),
-        ...(q
-          ? {
-              OR: [
-                { orderCode: { contains: q, mode: "insensitive" } },
-                { customer: { fullName: { contains: q, mode: "insensitive" } } },
-                { customerId: { in: customerIdsMatchingName } },
-                { customerPhoneSuffix: { contains: q } },
-                { customer: { phone: { contains: q } } },
-              ],
-            }
-          : {}),
+        ...(conditions.length > 0 ? { AND: conditions } : {}),
       },
       include: {
         customer: { select: { fullName: true, phone: true } },
@@ -231,6 +259,10 @@ export async function POST(request: Request) {
         },
       });
     });
+
+    await sendNewOrderPush(order.id).catch((error) =>
+      console.error("[admin/orders] push skipped:", error)
+    );
 
     return NextResponse.json({ order }, { status: 201 });
   } catch (err) {

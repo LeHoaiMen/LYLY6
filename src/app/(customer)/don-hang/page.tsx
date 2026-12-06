@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { BrandLogo } from "@/components/brand/BrandLogo";
+import { CustomerHeader } from "@/components/customer/CustomerHeader";
 import BottomNavigation from "@/components/customer/BottomNavigation";
-import { formatVND } from "@/lib/format";
+import { formatOrderPlacedAt, formatVND } from "@/lib/format";
 import { processingDisplayLabel } from "@/lib/orders/processing";
 import {
   AlertCircle,
@@ -153,18 +153,12 @@ export default function CustomerOrdersPage() {
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900">
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-3xl items-center justify-between gap-3 px-4 sm:px-6">
-          <BrandLogo href="/" imageSize={40} />
-          <h1 className="text-base font-bold sm:text-lg">Đơn hàng của tôi</h1>
-          <Link
-            href="/dat-lich"
-            className="shrink-0 rounded-lg px-3 py-2 text-sm font-medium text-sky-700 hover:bg-sky-50"
-          >
-            Đặt lịch
-          </Link>
-        </div>
-      </header>
+      <CustomerHeader
+        title="Đơn hàng của tôi"
+        rightHref="/dat-lich"
+        rightLabel="Đặt lịch"
+        maxWidth="3xl"
+      />
 
       <main className="mx-auto w-full max-w-3xl space-y-4 px-4 pb-10 pt-5 sm:px-6 sm:pt-6">
         {/* Bộ lọc */}
@@ -243,7 +237,7 @@ export default function CustomerOrdersPage() {
                 <div>
                   <p className="font-bold text-[#2563EB]">{order.orderCode}</p>
                   <p className="mt-1 text-xs text-slate-500">
-                    {new Date(order.createdAt).toLocaleDateString("vi-VN")}
+                    Đặt lúc: {formatOrderPlacedAt(order.createdAt)}
                   </p>
                 </div>
                 <span
@@ -263,7 +257,7 @@ export default function CustomerOrdersPage() {
                         ? `${Number(item.actualWeight)} ${item.unit}`
                         : item.estimatedWeight
                         ? `${Number(item.estimatedWeight)} ${item.unit} (ước tính)`
-                        : "Chờ cân đo"}
+                        : "Đang chờ cân và báo giá"}
                     </span>
                   </div>
                 ))}
@@ -271,11 +265,9 @@ export default function CustomerOrdersPage() {
 
               {/* Trạng thái giặt / thanh toán / giao nhận */}
               <div className="mt-3 flex flex-wrap gap-2 text-xs">
-                {order.processing && (
-                  <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-emerald-700 border border-emerald-200">
-                    Giặt sấy: {processingDisplayLabel(order.processing.status)}
-                  </span>
-                )}
+                <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-emerald-700 border border-emerald-200">
+                  Giặt sấy: {processingDisplayLabel(order.processing?.status ?? order.status)}
+                </span>
                 <span className="rounded-full bg-slate-100 px-2.5 py-1 text-slate-700">
                   Thanh toán:{" "}
                   {PAYMENT_LABELS[order.paymentStatus] ?? "Đang cập nhật"}
@@ -304,7 +296,7 @@ export default function CustomerOrdersPage() {
                 <span className="text-right font-bold">
                   {order.totalAmount > 0
                     ? formatVND(order.totalAmount)
-                    : "Chờ báo giá"}
+                    : "Đang chờ cân và báo giá"}
                 </span>
               </div>
 

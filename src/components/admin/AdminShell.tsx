@@ -5,6 +5,8 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { BrandLogo } from "@/components/brand/BrandLogo";
+import { NewOrderSoundControl } from "@/components/admin/NewOrderSoundControl";
+import { PushNotificationControl } from "@/components/admin/PushNotificationControl";
 import {
   LayoutDashboard,
   ShoppingBag,
@@ -17,14 +19,12 @@ import {
   LogOut,
   Menu,
   X,
-  Workflow,
   Receipt,
 } from "lucide-react";
 
 const NAV_ITEMS = [
   { href: "/admin", label: "Tổng quan", icon: LayoutDashboard, roles: ["ADMIN", "MANAGER"] },
   { href: "/admin/orders", label: "Đơn hàng", icon: ShoppingBag, roles: ["ADMIN", "MANAGER", "STAFF"] },
-  { href: "/admin/orders/workflow", label: "Quy trình giặt sấy", icon: Workflow, roles: ["ADMIN", "MANAGER", "STAFF"] },
   { href: "/admin/customers", label: "Khách hàng", icon: Users, roles: ["ADMIN", "MANAGER", "STAFF"] },
   { href: "/admin/services", label: "Dịch vụ & Bảng giá", icon: Tags, roles: ["ADMIN", "MANAGER", "STAFF"] },
   { href: "/admin/payments", label: "Thanh toán", icon: CreditCard, roles: ["ADMIN", "MANAGER", "STAFF"] },
@@ -134,7 +134,11 @@ export function AdminShell({ user, children }: AdminShellProps) {
             Hệ thống quản lý cửa hàng giặt sấy Ly Ly 6
           </div>
           <div className="flex items-center gap-3">
-            <div className="text-right">
+            {["ADMIN", "MANAGER", "STAFF"].includes(user.role) && (
+              <NewOrderSoundControl />
+            )}
+            {user.role === "ADMIN" && <PushNotificationControl />}
+            <div className="hidden text-right sm:block">
               <div className="text-sm font-medium text-slate-900">
                 {user.fullName}
               </div>
@@ -143,7 +147,7 @@ export function AdminShell({ user, children }: AdminShellProps) {
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6">{children}</main>
+        <main className="min-w-0 flex-1 p-4 sm:p-6">{children}</main>
       </div>
     </div>
   );

@@ -26,19 +26,23 @@ export function BrandLogo({
         style={{ width: imageSize, height: imageSize }}
       />
       {showName && (
-        <span className="min-w-0 text-left leading-tight">
-          <span className="block text-base font-bold tracking-tight text-slate-900">Ly Ly 6</span>
-          <span className="mt-0.5 block text-[11px] font-medium text-slate-500">Giặt sấy tận tâm</span>
+        <span className="shrink-0 text-left leading-tight">
+          <span className="block whitespace-nowrap text-sm font-bold tracking-tight text-slate-900 sm:text-base">
+            Ly Ly 6
+          </span>
+          <span className="mt-0.5 hidden whitespace-nowrap text-[11px] font-medium text-slate-500 sm:block">
+            Giặt sấy tận tâm
+          </span>
         </span>
       )}
     </>
   );
 
   return href ? (
-    <Link href={href} aria-label="Ly Ly 6 - Trang chủ" className={`inline-flex items-center gap-2.5 ${className}`}>
+    <Link href={href} aria-label="Ly Ly 6 - Trang chủ" className={`inline-flex min-w-0 items-center gap-2 sm:gap-2.5 ${className}`}>
       {content}
     </Link>
   ) : (
-    <div className={`inline-flex items-center gap-2.5 ${className}`}>{content}</div>
+    <div className={`inline-flex min-w-0 items-center gap-2 sm:gap-2.5 ${className}`}>{content}</div>
   );
 }
