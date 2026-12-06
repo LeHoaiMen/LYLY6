@@ -135,7 +135,9 @@ export function AdminShell({ user, children }: AdminShellProps) {
           </div>
           <div className="flex items-center gap-3">
             {["ADMIN", "MANAGER", "STAFF"].includes(user.role) && (
-              <NewOrderSoundControl />
+              <NewOrderSoundControl
+                canViewCustomer={["ADMIN", "MANAGER"].includes(user.role)}
+              />
             )}
             {user.role === "ADMIN" && <PushNotificationControl />}
             <div className="hidden text-right sm:block">
