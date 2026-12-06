@@ -55,17 +55,17 @@ Số bản ghi trước/sau migration: orders 12, customers 9, payments 11, deli
 
 ## 5. Commit & GitHub
 
-- Commit: `a37de2e7d384fce8dd073daed5264eb760222c4e`
-- Message: `feat(release): complete Ly Ly 6 operations, soft delete and QA fixes`
-- Push: `f896885..a37de2e  main -> main`
-- `git ls-remote origin refs/heads/main` → `a37de2e7d384fce8dd073daed5264eb760222c4e` ✅
+- Feature commit: `a37de2e7d384fce8dd073daed5264eb760222c4e` — `feat(release): complete Ly Ly 6 operations, soft delete and QA fixes`
+- Final commit (báo cáo release): `c594c58f14b75b2514447e0c52c93b2b57fe331b` — `docs(release): add final production release report`
+- Push: `f896885..a37de2e` sau đó `a37de2e..c594c58` → `main`
+- `git ls-remote origin refs/heads/main` → `c594c58f14b75b2514447e0c52c93b2b57fe331b` ✅
 
 ## 6. Vercel deployment
 
-- Project: `lehoaimen/lyly-6` (xác nhận qua `vercel ls` meta: `githubCommitSha = a37de2e7d384fce8dd073daed5264eb760222c4e`, `githubCommitRef = main`).
-- Deployment ID: `dpl_GfGSfuqpzN8vHQhzmWvucRWvrAzV`
-- URL: `https://lyly-6-prxqgo4cx-lehoaimen.vercel.app`
-- Target: `production` · Status: **Ready** · build 37s.
+- Project: `lehoaimen/lyly-6` (xác nhận qua `vercel ls --json` meta: `githubCommitRef = main`).
+- Feature deployment: `dpl_GfGSfuqpzN8vHQhzmWvucRWvrAzV`, SHA `a37de2e7d384fce8dd073daed5264eb760222c4e`, URL `https://lyly-6-prxqgo4cx-lehoaimen.vercel.app`, Ready, build 37s.
+- **Deployment cuối cùng**: `dpl_WAzoWViczibTzmQrWd36oWQcnsqr`, SHA `c594c58f14b75b2514447e0c52c93b2b57fe331b`, URL `https://lyly-6-o64bbsdzp-lehoaimen.vercel.app`, target `production`, status **Ready**.
+- Cả 2 deployment đều có alias `https://lyly-6.vercel.app`; deployment cuối là bản domain đang trỏ tới.
 - Production domain: `https://lyly-6.vercel.app` (alias của deployment trên).
 - Alias khác: `lyly-6-lehoaimen.vercel.app`, `lyly-6-git-main-lehoaimen.vercel.app`.
 
